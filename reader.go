@@ -74,7 +74,12 @@ func readFont(f *Font, s xml.StartElement) {
 
 // ReadDOCX reads Word2007 paragraphs and direct formatting from a byte slice.
 func ReadDOCX(data []byte) (*Document, error) {
-	t, e := openPackage(data, false)
+	return PackageLimits{}.ReadDOCX(data)
+}
+
+// ReadDOCX reads a Word2007 document with these package budgets.
+func (l PackageLimits) ReadDOCX(data []byte) (*Document, error) {
+	t, e := l.openPackage(data, false)
 	if e != nil {
 		return nil, e
 	}

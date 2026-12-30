@@ -159,7 +159,12 @@ func odAttr(s xml.StartElement, ns, key string) string {
 
 // ReadODT reads paragraphs, spans, headings, tabs, line breaks and counted spaces.
 func ReadODT(data []byte) (*Document, error) {
-	parts, e := unpack(data)
+	return PackageLimits{}.ReadODT(data)
+}
+
+// ReadODT reads an OpenDocument text file with these package budgets.
+func (l PackageLimits) ReadODT(data []byte) (*Document, error) {
+	parts, e := l.unpack(data)
 	if e != nil {
 		return nil, e
 	}

@@ -7,7 +7,7 @@ import (
 
 // ExtractVariables reads trimmed default macros from direct body paragraphs in order, including duplicates.
 func ExtractVariables(data []byte) ([]string, error) {
-	t, e := openPackage(data, false)
+	t, e := PackageLimits{}.openPackage(data, false)
 	if e != nil {
 		return nil, e
 	}

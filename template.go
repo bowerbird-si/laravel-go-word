@@ -27,19 +27,23 @@ type Variable struct {
 }
 
 func unpack(data []byte) (map[string][]byte, error) {
-	if len(data) > 32<<20 {
-		return nil, errors.New("word: input exceeds 32 MiB")
+	return PackageLimits{}.unpack(data)
+}
+func (l PackageLimits) unpack(data []byte) (map[string][]byte, error) {
+	l = l.effective()
+	if len(data) > l.InputBytes {
+		return nil, &LimitError{"input bytes", l.InputBytes}
 	}
 	z, e := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if e != nil {
 		return nil, e
 	}
-	if len(z.File) > 4096 {
-		return nil, errors.New("word: archive exceeds 4096 entries")
+	if len(z.File) > l.Entries {
+		return nil, &LimitError{"entries", l.Entries}
 	}
 	parts := map[string][]byte{}
 	seen := map[string]bool{}
-	left := uint64(maxOutput)
+	left := uint64(l.ExpandedBytes)
 	for _, f := range z.File {
 		n := strings.TrimSuffix(f.Name, "/")
 		key := strings.ToLower(n)
@@ -50,8 +54,11 @@ func unpack(data []byte) (map[string][]byte, error) {
 		if f.Mode().IsDir() {
 			continue
 		}
-		if f.UncompressedSize64 > 32<<20 || f.UncompressedSize64 > left {
-			return nil, errors.New("word: expanded archive limit")
+		if f.UncompressedSize64 > uint64(l.EntryBytes) {
+			return nil, &LimitError{"entry bytes", l.EntryBytes}
+		}
+		if f.UncompressedSize64 > left {
+			return nil, &LimitError{"expanded bytes", l.ExpandedBytes}
 		}
 		left -= f.UncompressedSize64
 		r, e := f.Open()
@@ -89,6 +96,10 @@ func walkXML(b []byte, visit func(xml.Token, int, int) error) error {
 			return e
 		}
 		switch v := tok.(type) {
+		case xml.ProcInst:
+			if v.Target != "xml" || start != 0 {
+				return errors.New("word: XML processing instruction")
+			}
 		case xml.Directive:
 			return errors.New("word: XML directives disabled")
 		case xml.StartElement:
@@ -115,10 +126,15 @@ func walkXML(b []byte, visit func(xml.Token, int, int) error) error {
 
 // OpenTemplate loads DOCX bytes without extracting files or following links.
 func OpenTemplate(data []byte) (*Template, error) {
-	return openPackage(data, true)
+	return PackageLimits{}.OpenTemplate(data)
 }
-func openPackage(data []byte, repair bool) (*Template, error) {
-	parts, e := unpack(data)
+
+// OpenTemplate loads an editable package with these budgets.
+func (l PackageLimits) OpenTemplate(data []byte) (*Template, error) {
+	return l.openPackage(data, true)
+}
+func (l PackageLimits) openPackage(data []byte, repair bool) (*Template, error) {
+	parts, e := l.unpack(data)
 	if e != nil {
 		return nil, e
 	}
