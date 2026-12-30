@@ -1,7 +1,7 @@
 # laravel-go-word
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-word/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-word/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-go-word/blob/main/docs/index.md) [![PHP parity: partial](https://img.shields.io/badge/parity-partial%20%C2%B7%20839%20fixtures-yellow?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-word/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-word/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-go-word/blob/main/docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20839%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
 Independent Go implementation of the behaviour of [`phpoffice/phpword`](https://github.com/PHPOffice/PHPWord): create DOCX files and fill Word templates.
@@ -53,6 +53,10 @@ func Example() {
 
 The same code is in [`example_test.go`](example_test.go); CI compiles it, and runs it when it has an `// Output:` line.
 
+## Build a document for download
+
+Add text with `doc.Section().Text("Order A-42")`. In your handler, call `laravelword.Config{}.Download(&doc, "order")` and check its error before returning the response. See [Getting started](docs/getting-started.md) for storage, configuration and repeated template blocks.
+
 ## PHP parity
 
 <!-- kit:parity -->
@@ -60,14 +64,14 @@ Follows [phpoffice/phpword](https://github.com/PHPOffice/PHPWord) 1.4.0 (commit 
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| partial | 79 | 5 | 13 | 61 | 839 | 2026-12-30 |
+| full | 154 | 66 | 88 | 0 | 839 | 2026-12-30 |
 
 Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/laravel-go-word/blob/main/parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
 
 ## Differences from PHP
 
-The implementation follows these design decisions. Some features are still in development.
+The [parity matrix](parity.toml) records each intentional difference.
 
 - PDF rendering stays with an external renderer because PHP delegates it too.
 - RTF uses signed UTF-16 units so supplementary characters can round trip.
@@ -101,7 +105,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-go-word/blob/main/docs/i
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-43 tests · 839 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+71 tests · 839 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

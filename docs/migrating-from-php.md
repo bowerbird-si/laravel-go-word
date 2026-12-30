@@ -1,6 +1,6 @@
 # Migrating from PHP
 
-Use a separate document or template instance per request. Names are case-sensitive. Pass -1 to replace every occurrence, or a positive number for a per-story limit.
+Use a separate document or template instance per request. Value names are case-sensitive. Block names are case-insensitive. Pass -1 to replace every occurrence, or a positive number for a per-story limit.
 
 | PHPWord | Go |
 | --- | --- |
@@ -21,12 +21,12 @@ Use a separate document or template instance per request. Names are case-sensiti
 | `cloneBlock with values` | `FillBlock` |
 | `replaceBlock` | `ReplaceBlockXML` |
 | `replaceXmlBlock` | `ReplaceXMLBlock` |
-| `setImageValue (PNG)` | `SetImage` |
+| `setImageValue` | `SetImage` |
 | `setChart` | `SetChart` |
 | `applyXslStyleSheet` | `TransformStories` |
 | `saveAs` | `SaveAs` |
 
-The transformation methods accept a callback. Your application supplies the engine and trusted stylesheet. Image methods receive PNG bytes from a function and skip the function when the name is absent.
+The transformation methods accept a callback. Your application supplies the engine and trusted stylesheet. Image methods receive PNG, JPEG or GIF bytes from a function and skip the function when the name is absent.
 
 ## Differences
 
