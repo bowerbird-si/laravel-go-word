@@ -558,7 +558,7 @@ func observe(v recipe) (map[string]any, error) {
 		}
 		meta["inspect"] = map[string]any{"Settings.Zoom": zoom, "DocInfo.Title": d.Properties.Title, "DocInfo.Creator": d.Properties.Creator, "DocInfo.Subject": d.Properties.Subject}
 	}
-	if v.Read == "Word2007" {
+	if v.Read == "Word2007" || v.Read == "HTML" {
 		meta["structure"] = observedSections(d)
 	} else {
 		meta["read"] = sections
@@ -676,7 +676,7 @@ func observedBlocks(ps []*Paragraph) []any {
 		for _, a := range p.Formula {
 			atoms = append(atoms, []string{a.Kind, a.Value, a.Second})
 		}
-		out = append(out, map[string]any{"runs": observedRuns(p.Runs), "rows": rows, "page": p.PageBreak, "level": list, "heading": p.Heading, "picture": p.Picture != nil, "skipped": p.SkippedImage, "ruby": ruby, "field": p.Preserve, "math": atoms, "box": box})
+		out = append(out, map[string]any{"plain": p.PlainText, "runs": observedRuns(p.Runs), "rows": rows, "page": p.PageBreak, "level": list, "heading": p.Heading, "picture": p.Picture != nil, "skipped": p.SkippedImage, "ruby": ruby, "field": p.Preserve, "math": atoms, "box": box})
 	}
 	return out
 }

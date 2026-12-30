@@ -76,6 +76,7 @@ func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text,
 
 // Paragraph groups styled runs under an optional paragraph style.
 type Paragraph struct {
+	PlainText    bool
 	SkippedImage bool
 	Shape        *Shape
 	Object       *Object

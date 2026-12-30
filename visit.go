@@ -169,10 +169,17 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 		if h.budget < 0 {
 			return ErrLimit
 		}
+		if n.Data == "\n" && n.PrevSibling != nil && n.PrevSibling.Data == "br" {
+			return nil
+		}
+		if *current == nil {
+			ensure().PlainText = true
+		}
 		ensure().Push(n.Data, f)
 		return nil
 	}
 	block := false
+	pageAfter := false
 	if n.Type == html.ElementNode {
 		tag := n.Data
 		var parts []string
@@ -196,7 +203,7 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 			return nil
 		case "p", "li", "h1", "h2", "h3", "h4", "h5", "h6":
 			if strings.Contains(strings.ReplaceAll(css, " ", ""), "page-break-after:always") {
-				s.PageBreak()
+				pageAfter = true
 			}
 			block = true
 			*current = s.Paragraph()
@@ -308,6 +315,9 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 			return e
 		}
 	}
+	if pageAfter {
+		s.PageBreak()
+	}
 	if block {
 		*current = nil
 	}
@@ -366,10 +376,14 @@ func (h *htmlInput) table(n *html.Node, s *Section, f Font, depth int) error {
 					cell.Format.PaddingRight = &pad
 				}
 			}
+			cellFont := f
+			if cell.Format.Shading != nil {
+				cellFont.Shading = cell.Format.Shading
+			}
 			tmp := new(Section)
 			var p *Paragraph
 			for child := c.FirstChild; child != nil; child = child.NextSibling {
-				if e := h.visit(child, tmp, &p, f, depth+1, "", 0); e != nil {
+				if e := h.visit(child, tmp, &p, cellFont, depth+1, "", 0); e != nil {
 					return e
 				}
 			}
