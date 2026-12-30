@@ -60,3 +60,30 @@ func TestControl(t *testing.T) {
 		t.Fatal("settings")
 	}
 }
+
+const checkboxXML = `<w:p xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="0"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>${flag}</w:t></w:r></w:sdtContent></w:sdt></w:p>`
+
+func TestCheckbox(t *testing.T) {
+	var d Document
+	d.Section().Text("${placeholder}")
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, checked := range []bool{false, true} {
+		w, e := OpenTemplate(b)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = w.ReplaceXMLBlock("placeholder", "p", checkboxXML); e != nil {
+			t.Fatal(e)
+		}
+		if e = w.SetCheckbox("flag", checked); e != nil {
+			t.Fatal(e)
+		}
+		xml := string(w.parts[w.stories[0]])
+		if !strings.Contains(xml, map[bool]string{false: "☐", true: "☒"}[checked]) || !strings.Contains(xml, map[bool]string{false: `w14:val="0"`, true: `w14:val="1"`}[checked]) {
+			t.Fatal(xml)
+		}
+	}
+}

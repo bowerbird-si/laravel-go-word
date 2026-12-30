@@ -38,7 +38,7 @@ func Example() {
 }
 ```
 
-A limit of -1 replaces every occurrence. A positive limit applies separately to the body and each header and footer. Use literal text for values. The package escapes XML characters and converts line endings into Word line breaks.
+A limit of -1 replaces every occurrence. A positive limit applies separately to the body and each header and footer. With a positive limit, `$0` and `\0` insert the matched placeholder. Use `-1` for literal dollar signs and backslashes. The package escapes XML characters and converts line endings into Word line breaks.
 
 ## Build a document for download
 
@@ -56,6 +56,32 @@ Choose the filename in your application. Treat templates as trusted files. Editi
 Set `WORD_FORMAT` to `Word2007`, `ODText`, `RTF` or `HTML`. The default is `Word2007`. Supply a filename stem using letters, digits, hyphens and underscores. The download method adds the extension.
 
 Import the `laravelword` subpackage. Read configuration with `laravelword.FromEnv(env)`. In a handler, check the error from `cfg.Download(&doc, "order")` before returning the response. Save a copy with `cfg.Store(ctx, disk, "orders/order.docx", &doc)`.
+
+## Repeat a block from a file
+
+Put `${items}` and `${/items}` in separate paragraphs. Between them, put `${qty} × ${item}`. Each set of values produces one copy of the interior. Placeholders outside the block stay untouched.
+
+```go
+package orders
+
+import "github.com/bowerbird-si/laravel-go-word"
+
+func fillOrder() error {
+    order, err := word.OpenTemplateFile("order-template.docx")
+    if err != nil {
+        return err
+    }
+    if err := order.FillBlock("items", []map[string]string{
+        {"item": "Pen", "qty": "2"},
+        {"item": "Book", "qty": "1"},
+    }); err != nil {
+        return err
+    }
+    return order.SaveAs("order.docx")
+}
+```
+
+The package writes a private temporary file in the destination directory and renames it into place after serialization. Choose both paths in your application.
 
 ## Next
 

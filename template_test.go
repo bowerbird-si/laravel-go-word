@@ -133,3 +133,33 @@ func TestRepairAtOpen(t *testing.T) {
 		t.Fatal(vars, e)
 	}
 }
+
+func TestParallelValues(t *testing.T) {
+	var d Document
+	d.Section().Text("[[a]]/[[b]]/[[c]]")
+	data, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	tmpl, e := OpenTemplate(data)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = tmpl.Delimiters("[[", "]]"); e != nil {
+		t.Fatal(e)
+	}
+	if e = tmpl.SetParallel([]string{"a", "b", "c"}, []string{"[[b]]", "ok"}); e != nil {
+		t.Fatal(e)
+	}
+	b, e := tmpl.Save()
+	if e != nil {
+		t.Fatal(e)
+	}
+	out, e := ReadDOCX(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if got := out.Sections[0].Paragraphs[0].Runs[0].Text; got != "ok/ok/" {
+		t.Fatal(got)
+	}
+}

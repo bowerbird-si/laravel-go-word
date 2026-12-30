@@ -10,6 +10,7 @@ import (
 )
 
 type recipe struct {
+	Check    bool
 	Extract  bool
 	Image    string
 	Sections []struct {
@@ -166,6 +167,12 @@ func observe(v recipe) (map[string]any, error) {
 		if e != nil {
 			return nil, e
 		}
+		if v.Check {
+			e = t.ReplaceXMLBlock("checkbox", "p", checkboxXML)
+			if e != nil {
+				return nil, e
+			}
+		}
 		if len(v.Delimiters) == 2 {
 			if e = t.Delimiters(v.Delimiters[0], v.Delimiters[1]); e != nil {
 				return nil, e
@@ -188,6 +195,8 @@ func observe(v recipe) (map[string]any, error) {
 			}
 			key := str(op[1])
 			switch op[0] {
+			case "setCheckbox":
+				e = t.SetCheckbox(key, op[2] == true)
 			case "setValue":
 				e = t.SetValue(key, str(op[2]), numberArg(op[3], -1))
 			case "cloneRow":

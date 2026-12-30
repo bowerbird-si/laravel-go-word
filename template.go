@@ -466,3 +466,30 @@ func (t *Template) SetValues(values [][2]string) error {
 	t.parts = next.parts
 	return nil
 }
+
+// SetParallel substitutes names in order. Missing values become empty strings.
+func (t *Template) SetParallel(names, values []string) error {
+	if len(names) > 1000000 {
+		return ErrLimit
+	}
+	pairs := make([][2]string, len(names))
+	for i, k := range names {
+		pairs[i][0] = k
+		if i < len(values) {
+			pairs[i][1] = values[i]
+		}
+	}
+	return t.SetValues(pairs)
+}
+
+// SetCommon applies the same literal value to every name.
+func (t *Template) SetCommon(names []string, value string) error {
+	if len(names) > 1000000 {
+		return ErrLimit
+	}
+	pairs := make([][2]string, len(names))
+	for i, k := range names {
+		pairs[i] = [2]string{k, value}
+	}
+	return t.SetValues(pairs)
+}
