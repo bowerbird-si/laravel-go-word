@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type recipe struct {
+	Helper       []any
 	Config       Settings
 	Editing      string
 	StoryVariant string
@@ -175,6 +178,43 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 	return out
 }
 func observe(v recipe) (map[string]any, error) {
+	if len(v.Helper) > 0 {
+		method := str(v.Helper[1])
+		args, _ := v.Helper[2].([]any)
+		val := args[0]
+		text := str(val)
+		num, _ := val.(float64)
+		var result any
+		switch method {
+		case "htmlToRGB":
+			result, _ = HTMLRGB(text)
+		case "numberFormat":
+			result, _ = Decimal(num, uint8(numberArg(args[1], 0)))
+		case "controlCharacterPHP2OOXML":
+			result = ControlEscapes(text, false)
+		case "controlCharacterOOXML2PHP":
+			result = ControlEscapes(text, true)
+		case "chr":
+			result = string(rune(num))
+		case "toUnicode":
+			result = UnicodeControls(text)
+		case "utf8ToUnicode":
+			result = []rune(text)
+		case "isUTF8":
+			result = utf8.ValidString(text)
+		case "toUTF8":
+			result = UTF8([]byte(text))
+		case "removeUnderscorePrefix":
+			result = strings.TrimPrefix(text, "_")
+		default:
+			n, ok := Drawing(method, num)
+			if !ok {
+				return nil, errors.New("word: unknown conversion")
+			}
+			result = math.Round(n*1e6) / 1e6
+		}
+		return map[string]any{"helper": result}, nil
+	}
 	d := &Document{Settings: v.Config, Editing: v.Editing, Numbering: v.Numbering, Properties: v.Info}
 	for _, c := range v.Custom {
 		value := c[1]
