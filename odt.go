@@ -13,100 +13,11 @@ import (
 
 // ODT writes an OpenDocument text package with automatic character styles.
 func (d *Document) ODT() ([]byte, error) {
-	var styles, body markup
-	index := 0
-	var objects []string
-	var manifest markup
-	manifest.add(strings.TrimSuffix(odManifest, "</manifest:manifest>"))
-	para, objectBytes := 0, 0
-	styles.add("<office:document-content " + odNS + "><office:automatic-styles>")
-	body.add("<office:body><office:text><text:tracked-changes/>")
-	for i, s := range d.Sections {
-		if s == nil {
-			return nil, errors.New("word: nil section")
-		}
-		body.format(`<text:section text:name="Section%d" text:style-name="Section%d"><text:p text:style-name="SB%d"/>`, i+1, i+1, i+1)
-		styles.format(`<style:style style:name="Section%d" style:family="section"/><style:style style:name="SB%d" style:family="paragraph"/>`, i+1, i+1)
-		for _, p := range s.Paragraphs {
-			if p == nil {
-				return nil, errors.New("word: nil paragraph")
-			}
-			if len(p.Formula) > 0 {
-				id := len(objects)
-				if id >= 4090 {
-					return nil, ErrLimit
-				}
-				xml, e := mathML(p.Formula)
-				if e != nil {
-					return nil, e
-				}
-				objectBytes += len(xml)
-				if objectBytes > maxOutput {
-					return nil, ErrLimit
-				}
-				objects = append(objects, xml)
-				manifest.format(`<manifest:file-entry manifest:full-path="Formula%d/" manifest:media-type="application/vnd.oasis.opendocument.formula"/><manifest:file-entry manifest:full-path="Formula%d/content.xml" manifest:media-type="text/xml"/>`, id, id)
-				styles.format(`<style:style style:name="OB%d" style:family="paragraph"/>`, id)
-				body.format(`<text:p text:style-name="OB%d"><draw:frame text:anchor-type="as-char"><draw:object xlink:href="Formula%d" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame></text:p>`, id, id)
-				if len(p.Runs) == 0 {
-					continue
-				}
-			}
-			para++
-			styles.format(`<style:style style:name="P%d" style:family="paragraph"/>`, para)
-			body.format(`<text:p text:style-name="P%d">`, para)
-			for _, r := range p.Runs {
-				index++
-				f := r.Font
-				styles.format(`<style:style style:name="T%d" style:family="text"><style:text-properties`, index)
-				if f.Bold != nil && *f.Bold {
-					styles.add(` fo:font-weight="bold"`)
-				}
-				if f.Italic != nil && *f.Italic {
-					styles.add(` fo:font-style="italic"`)
-				}
-				if f.Size > 0 && f.Size <= 819 {
-					styles.format(` fo:font-size="%gpt"`, f.Size)
-				}
-				if validColour(f.Colour) {
-					styles.format(` fo:color="#%s"`, f.Colour)
-				}
-				styles.add("/></style:style>")
-				body.format(`<text:span text:style-name="T%d">`, index)
-				start := 0
-				for j, ch := range r.Text {
-					if ch != ' ' && ch != '\t' && ch != '\n' {
-						continue
-					}
-					body.literal(r.Text[start:j])
-					switch ch {
-					case ' ':
-						body.add("<text:s/>")
-					case '\t':
-						body.add("<text:tab/>")
-					case '\n':
-						body.add("<text:line-break/>")
-					}
-					start = j + 1
-				}
-				body.literal(r.Text[start:])
-				body.add("</text:span>")
-				if body.err != nil {
-					return nil, body.err
-				}
-				if styles.err != nil {
-					return nil, styles.err
-				}
-			}
-			body.add("</text:p>")
-		}
-		body.add("</text:section>")
+	od, err := d.odContent()
+	if err != nil {
+		return nil, err
 	}
-	styles.add("</office:automatic-styles>")
-	body.add("</office:text></office:body></office:document-content>")
-	if styles.err != nil || body.err != nil || styles.Len()+body.Len()+objectBytes+manifest.Len() > maxOutput {
-		return nil, ErrLimit
-	}
+	styles, body, manifest, objects := &od.styles, &od.body, &od.manifest, od.objects
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	write := func(name, value string, method uint16) error {
@@ -125,6 +36,11 @@ func (d *Document) ODT() ([]byte, error) {
 	}
 	if _, e = w.Write(mime); e != nil {
 		return nil, e
+	}
+	for i, p := range od.pictures {
+		if e := write(fmt.Sprintf("Pictures/section_image%d.%s", i+1, p.kind), string(p.data), zip.Deflate); e != nil {
+			return nil, e
+		}
 	}
 	manifest.add("</manifest:manifest>")
 	for id, xml := range objects {

@@ -265,7 +265,7 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 		case "hr":
 			*current = nil
 			p := s.Paragraph()
-			p.Format = ParagraphFormat{Before: new(int32(120)), After: new(int32(120)), LineHeight: new(1.0), BorderBottomSize: 1}
+			p.Format = ParagraphFormat{Before: new(int32(120)), After: new(int32(120)), LineHeight: new(1.0), BorderBottomSize: 1, BorderBottomColor: "000000"}
 			p.Push("", Font{Size: 3})
 			return nil
 		case "b", "strong":

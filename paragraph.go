@@ -25,6 +25,7 @@ type ParagraphFormat struct {
 	Indentation                                                                        *Indentation
 	Tabs                                                                               []TabStop
 	Fill                                                                               string
+	BorderBottomColor                                                                  string
 	BorderBottomSize                                                                   uint16
 }
 
@@ -53,7 +54,11 @@ func (m *markup) paragraphFormat(f ParagraphFormat, list *ListItem) {
 		m.format(`<w:numPr><w:ilvl w:val="%d"/><w:numId w:val="%d"/></w:numPr>`, list.Level, id)
 	}
 	if f.BorderBottomSize != 0 {
-		m.format(`<w:pBdr><w:bottom w:color="000000" w:val="single" w:sz="%d"/></w:pBdr>`, f.BorderBottomSize)
+		m.add(`<w:pBdr><w:bottom`)
+		if validColour(f.BorderBottomColor) {
+			m.add(` w:color="` + f.BorderBottomColor + `"`)
+		}
+		m.format(` w:val="single" w:sz="%d"/></w:pBdr>`, f.BorderBottomSize)
 	}
 	if f.Fill != "" {
 		m.add(`<w:shd w:val="clear" w:fill="`)
