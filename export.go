@@ -32,6 +32,9 @@ func (m *htmlOutput) literal(s string) { m.escape(s, htmlEntities) }
 
 // HTMLWith renders HTML using the supplied options.
 func (d *Document) HTMLWith(o HTMLOptions) (string, error) {
+	if e := d.checkNumbering(); e != nil {
+		return "", e
+	}
 	if e := d.Validate(); e != nil {
 		return "", e
 	}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -130,6 +131,47 @@ func (t *Template) RejectActiveContent() error {
 		if strings.Contains(key, "vbaproject") || strings.Contains(key, "/activex/") || strings.Contains(key, "/embeddings/") {
 			return reject
 		}
+		if slices.Contains(t.stories, n) || strings.HasPrefix(key, "word/") && strings.HasSuffix(key, ".xml") {
+			var instruction strings.Builder
+			inCode := false
+			e := walkXML(b, func(tok xml.Token, _, _ int) error {
+				switch v := tok.(type) {
+				case xml.StartElement:
+					if v.Name.Space == wordNS {
+						switch v.Name.Local {
+						case "altChunk":
+							return reject
+						case "fldSimple":
+							for _, a := range v.Attr {
+								if a.Name.Local == "instr" && restrictedField(a.Value) {
+									return reject
+								}
+							}
+						case "instrText":
+							inCode = true
+						case "fldChar", "p":
+							if restrictedField(instruction.String()) {
+								return reject
+							}
+							instruction.Reset()
+						}
+					}
+				case xml.EndElement:
+					inCode = false
+				case xml.CharData:
+					if inCode {
+						instruction.Write(v)
+					}
+				}
+				return nil
+			})
+			if e != nil {
+				return e
+			}
+			if restrictedField(instruction.String()) {
+				return reject
+			}
+		}
 		if key != "[content_types].xml" && !strings.HasSuffix(key, ".rels") {
 			continue
 		}
@@ -158,4 +200,15 @@ func (t *Template) RejectActiveContent() error {
 		}
 	}
 	return nil
+}
+
+func restrictedField(code string) bool {
+	words := strings.Fields(code)
+	if len(words) > 0 {
+		switch strings.ToUpper(words[0]) {
+		case "DDE", "DDEAUTO", "INCLUDE", "INCLUDETEXT", "INCLUDEPICTURE":
+			return true
+		}
+	}
+	return false
 }

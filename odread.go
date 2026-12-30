@@ -158,13 +158,21 @@ func (r *odReader) block(n *xnode, s *Section, level int) error {
 		if level >= 0 {
 			p.List = &ListItem{Level: uint8(level)}
 		}
-		return r.inline(n, p, Font{}, nil)
+		if e := r.inline(n, p, Font{}, nil); e != nil {
+			return e
+		}
+		s.Paragraphs = s.Paragraphs[:len(s.Paragraphs)-1]
+		return p.appendTo(&s.Paragraphs, r.budget)
 	}
 	return nil
 }
 func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 	push := func(v string) error {
-		if e := r.budget.charge(1, len(v)+len(f.Name)+len(f.Lang)); e != nil {
+		target := 0
+		if l != nil {
+			target = len(l.Target)
+		}
+		if e := r.budget.charge(1, len(v)+len(f.Name)+len(f.Lang)+target); e != nil {
 			return e
 		}
 		p.Runs = append(p.Runs, Run{Text: v, Font: f, Link: l})
@@ -188,6 +196,9 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 		case "tab":
 			return push("\t")
 		case "line-break":
+			if e := r.budget.charge(1, 0); e != nil {
+				return e
+			}
 			p.LineBreak()
 			return nil
 		case "span":
@@ -212,16 +223,21 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 				if e := r.inline(b, &tmp, Font{}, nil); e != nil {
 					return e
 				}
+				if e := r.budget.charge(1, 0); e != nil {
+					return e
+				}
 				p.Runs = append(p.Runs, Run{Note: &Note{Endnote: n.get(textNS, "note-class") == "endnote", Runs: tmp.Runs}})
 			}
 			return nil
 		case "page-number":
+			p.markItem()
 			p.Field = PageField
 		case "page-count":
+			p.markItem()
 			p.Field = PagesField
-		case "file-name":
-			p.Field = FilenameField
+
 		case "date":
+			p.markItem()
 			p.Field = DateField
 		}
 	} else if n.Name.Space == odDraw {
@@ -233,6 +249,7 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 				if e != nil {
 					return e
 				}
+				p.markItem()
 				p.Picture = pic
 			}
 		case "object":
@@ -244,6 +261,7 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 				if e != nil {
 					return e
 				}
+				p.markItem()
 				odMath(root, p)
 			}
 		}
@@ -262,6 +280,9 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 	}
 	if alt.Len() != 0 {
 		if p.Picture != nil {
+			if e := r.budget.charge(0, alt.Len()); e != nil {
+				return e
+			}
 			p.Picture.Alt = alt.String()
 		} else {
 			return push(alt.String())

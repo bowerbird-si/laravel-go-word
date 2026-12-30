@@ -76,10 +76,13 @@ func (r *docInput) auxiliary(refs map[string]partRef) error {
 			if child.Name.Local != kind || child.w("type") != "" && child.w("type") != "normal" {
 				continue
 			}
+			if e := r.budget.charge(1, len(child.w("id"))+len(child.w("author"))+len(child.w("date"))+len(child.w("initials"))); e != nil {
+				return e
+			}
 			var runs []Run
 			for _, block := range child.children {
 				if block.Name.Local == "p" {
-					p, e := part.paragraph(block)
+					p, e := part.paragraph(block, false)
 					if e != nil {
 						return e
 					}
@@ -154,25 +157,17 @@ func (r *wordPart) blocks(root *xnode) ([]*Paragraph, error) {
 		}
 		switch n.Name.Local {
 		case "p":
-			p, e := r.paragraph(n)
+			p, e := r.paragraph(n, true)
 			if e != nil {
 				return nil, e
-			}
-			if len(p.Runs) > 0 {
-				if p.PageBreak {
-					ps = append(ps, &Paragraph{PageBreak: true})
-					p.PageBreak = false
-				}
-				if p.TextBox != nil {
-					ps = append(ps, &Paragraph{TextBox: p.TextBox})
-					p.TextBox = nil
-				}
 			}
 			if len(p.Runs) == 0 && p.TextBox == nil && p.Picture == nil && n.child("bookmarkStart") != nil {
 				continue
 			}
 			if n.child("pPr").child("sectPr") == nil || len(p.Runs) > 0 || p.TextBox != nil || p.Picture != nil {
-				ps = append(ps, p)
+				if e := p.appendTo(&ps, r.budget); e != nil {
+					return nil, e
+				}
 			}
 		case "tbl":
 			t := new(Table)
@@ -268,24 +263,49 @@ func readParagraphFormat(p *Paragraph, pr *xnode) {
 		}
 	}
 }
-func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
+func (r *wordPart) paragraph(n *xnode, allowNotes bool) (*Paragraph, error) {
 	p := new(Paragraph)
 	readParagraphFormat(p, n.child("pPr"))
 	starts := map[string]int{}
 	var field strings.Builder
+	fieldStart := 0
+	finishField := func() {
+		code := strings.TrimSpace(field.String())
+		if liveField(code) {
+			if p.Preserve == "" {
+				p.Preserve = "{" + code + "}"
+			}
+			p.importedFields = append(p.importedFields, importedField{fieldStart, len(p.Runs), code})
+		}
+		field.Reset()
+	}
 	var inspect func(*xnode, *Link, *Revision) error
 	inspect = func(v *xnode, l *Link, rev *Revision) error {
 		if v.Name.Space == mathNS {
 			if v.Name.Local == "f" {
+				if len(p.Formula) == 0 || p.itemAt != len(p.Runs) {
+					p.markItem()
+				}
 				p.Formula = append(p.Formula, Atom{"fraction", v.find(mathNS, "num").content(mathNS), v.find(mathNS, "den").content(mathNS)})
 				return nil
 			}
 			if v.Name.Local == "t" {
+				if len(p.Formula) == 0 || p.itemAt != len(p.Runs) {
+					p.markItem()
+				}
 				p.Formula = append(p.Formula, Atom{Kind: "id", Value: string(v.text)})
 				return nil
 			}
 		} else if v.Name.Space == wordNS {
 			switch v.Name.Local {
+			case "fldSimple":
+				code := v.w("instr")
+				if e := r.budget.charge(0, len(code)); e != nil {
+					return e
+				}
+				fieldStart = len(p.Runs)
+				field.WriteString(code)
+				defer finishField()
 			case "commentRangeStart":
 				starts[v.w("id")] = len(p.Runs)
 				return nil
@@ -321,22 +341,25 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 						readFont(&f, c.StartElement)
 					}
 				}
+				cost := 0
+				for _, name := range fontStrings(f) {
+					cost += len(name)
+					if utf8.RuneCountInString(name) > 255 {
+						return &LimitError{"format name", 255}
+					}
+				}
 				for _, c := range v.children {
 					if c.Name.Space != wordNS {
 						continue
 					}
-					for _, name := range []string{f.Name, f.Style, f.Lang} {
-						if utf8.RuneCountInString(name) > 255 {
-							return &LimitError{"format name", 255}
-						}
-					}
-					if e := r.budget.charge(1, len(c.text)+len(f.Name)+len(f.Style)+len(f.Lang)); e != nil {
+					if e := r.budget.charge(1, len(c.text)+cost); e != nil {
 						return e
 					}
 					value := string(c.text)
 					switch c.Name.Local {
 					case "br", "cr":
 						if c.w("type") == "page" {
+							p.markItem()
 							p.PageBreak = true
 						} else {
 							p.LineBreak()
@@ -348,13 +371,25 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 						value = "\u00ad"
 					case "noBreakHyphen":
 						value = "\u2011"
+					case "fldChar":
+						if c.w("fldCharType") == "end" {
+							finishField()
+						}
+						continue
 					case "instrText":
+						if field.Len() == 0 {
+							fieldStart = len(p.Runs)
+						}
 						field.WriteString(value)
 						continue
 					case "ruby":
+						p.markItem()
 						p.Ruby = &Ruby{Base: c.child("rubyBase").content(wordNS), Annotation: c.child("rt").content(wordNS), Alignment: c.child("rubyPr").child("rubyAlign").w("val")}
 						continue
 					case "footnoteReference", "endnoteReference":
+						if !allowNotes {
+							continue
+						}
 						kind := strings.TrimSuffix(c.Name.Local, "Reference")
 						id := c.w("id")
 						runs, found := r.notes[kind][id]
@@ -362,7 +397,13 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 							continue
 						}
 						for _, run := range runs {
-							cost := len(run.Text) + 512
+							cost := len(run.Text)
+							for _, v := range fontStrings(run.Font) {
+								cost += len(v)
+							}
+							if rev := run.Revision; rev != nil {
+								cost += len(rev.Author) + len(rev.Date)
+							}
 							if run.Link != nil {
 								cost += len(run.Link.Target)
 							}
@@ -377,6 +418,7 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 						var boxes []*xnode
 						c.boxes(&boxes)
 						if len(boxes) != 0 {
+							p.markItem()
 							if p.TextBox == nil {
 								p.TextBox = &TextBox{Frame: Frame{Width: 140, Height: 90}}
 							}
@@ -411,6 +453,10 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 							if pic.Alt == "" {
 								pic.Alt = c.find("http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing", "docPr").get("", "descr")
 							}
+							if e := r.budget.charge(0, len(pic.Alt)); e != nil {
+								return e
+							}
+							p.markItem()
 							p.Picture = pic
 						}
 						continue
@@ -439,7 +485,7 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 		return nil, e
 	}
 	if field.Len() > 0 {
-		p.Preserve = "{" + strings.TrimSpace(field.String()) + "}"
+		finishField()
 	}
 	if p.Ruby != nil && p.Ruby.Base == "" && p.Ruby.Annotation == "" {
 		return nil, errors.New("word: empty ruby")
@@ -558,4 +604,124 @@ func (o ReadOptions) ReadDOCX(data []byte) (*Document, error) {
 		}
 	}
 	return d, nil
+}
+
+type placedBlock struct {
+	at   int
+	item *Paragraph
+}
+
+func (p *Paragraph) hasItem() bool {
+	return p.PageBreak || p.Picture != nil || p.Ruby != nil || p.Field != "" || p.TextBox != nil || len(p.Formula) > 0
+}
+func (p *Paragraph) markItem() {
+	if p.hasItem() {
+		item := &Paragraph{PageBreak: p.PageBreak, Picture: p.Picture, Ruby: p.Ruby, Field: p.Field, TextBox: p.TextBox, Formula: p.Formula}
+		p.pending = append(p.pending, placedBlock{p.itemAt, item})
+		p.PageBreak, p.Picture, p.Ruby, p.Field, p.TextBox, p.Formula = false, nil, nil, "", nil, nil
+	}
+	p.itemAt = len(p.Runs)
+}
+
+// Writers represent these items as blocks. Keep the surrounding runs in source order.
+func (p *Paragraph) appendTo(out *[]*Paragraph, b *documentBudget) error {
+	if len(p.pending) == 0 && (!p.hasItem() || len(p.Runs) == 0) {
+		p.itemAt = 0
+		*out = append(*out, p)
+		return nil
+	}
+	p.markItem()
+	items, runs := p.pending, p.Runs
+	// The source paragraph already accounts for one output block.
+	if e := b.charge(len(items)-1, 0); e != nil {
+		return e
+	}
+	fields := p.importedFields
+	p.importedFields = nil
+	p.Preserve = ""
+	setFields := func(p *Paragraph, offset int) {
+		for len(fields) > 0 && fields[0].end <= offset+len(p.Runs) {
+			f := fields[0]
+			fields = fields[1:]
+			if f.start >= offset {
+				if p.Preserve == "" {
+					p.Preserve = "{" + f.code + "}"
+				}
+				f.start -= offset
+				f.end -= offset
+				p.importedFields = append(p.importedFields, f)
+			}
+		}
+	}
+	p.pending = nil
+	p.Runs = nil
+	start := 0
+	for _, v := range items {
+		if v.at > start {
+			if e := b.charge(1, 0); e != nil {
+				return e
+			}
+			p.Runs = runs[start:v.at:v.at]
+			setFields(p, start)
+			*out = append(*out, p)
+			p = new(Paragraph)
+		}
+		*out = append(*out, v.item)
+		start = v.at
+	}
+	if start < len(runs) {
+		if e := b.charge(1, 0); e != nil {
+			return e
+		}
+		p.Runs = runs[start:]
+		setFields(p, start)
+		*out = append(*out, p)
+	}
+	return nil
+}
+func splitItems(ps *[]*Paragraph, b *documentBudget) error {
+	for _, p := range *ps {
+		if len(p.pending) != 0 || p.hasItem() && len(p.Runs) != 0 {
+			src := *ps
+			*ps = nil
+			for _, p := range src {
+				if e := p.appendTo(ps, b); e != nil {
+					return e
+				}
+			}
+			break
+		}
+	}
+	return nil
+}
+
+type importedField struct {
+	start, end int
+	code       string
+}
+
+func liveField(code string) bool {
+	words := strings.Fields(code)
+	if len(words) == 0 || strings.ContainsAny(code, "{}") {
+		return false
+	}
+	switch strings.ToUpper(words[0]) {
+	case "PAGE", "NUMPAGES", "SECTIONPAGES", "DATE", "TIME", "REF", "PAGEREF", "SEQ", "TOC", "STYLEREF":
+		return true
+	case "HYPERLINK":
+		if len(words) < 2 {
+			return false
+		}
+		target := words[1]
+		if len(target) >= 2 && target[0] == '"' && target[len(target)-1] == '"' {
+			target = target[1 : len(target)-1]
+		}
+		_, e := (Link{Target: target}).destination()
+		return e == nil
+	}
+	return false
+}
+
+func fontStrings(f Font) [7]string {
+	return [7]string{f.Name, f.Style, f.Lang, f.Vertical, f.Highlight, f.Underline, f.Colour}
 }

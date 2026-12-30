@@ -10,6 +10,9 @@ import (
 
 // ODT writes an OpenDocument text package with automatic character styles.
 func (d *Document) ODT() ([]byte, error) {
+	if e := d.checkNumbering(); e != nil {
+		return nil, e
+	}
 	od, err := d.odContent()
 	if err != nil {
 		return nil, err

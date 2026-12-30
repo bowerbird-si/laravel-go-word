@@ -16,6 +16,7 @@ import (
 )
 
 // Template edits a private copy of a Word2007 package. Unchanged parts may contain active content.
+// Do not copy a Template or use it from several goroutines.
 type Template struct {
 	parts       map[string][]byte
 	stories     []string
@@ -608,7 +609,7 @@ func (t *Template) SetValues(values [][2]string) error {
 	return nil
 }
 
-// SetParallel substitutes names in order. Missing values become empty strings.
+// SetParallel substitutes names in one pass. Missing values become empty strings.
 func (t *Template) SetParallel(names, values []string) error {
 	if len(names) > 1000000 {
 		return ErrLimit

@@ -151,3 +151,10 @@ func (n *numbering) xml() ([]byte, error) {
 	x.add("</w:numbering>")
 	return []byte(x.String()), x.err
 }
+
+func (d *Document) checkNumbering() error {
+	if len(d.Numbering) > 4096 {
+		return &LimitError{"numbering", 4096}
+	}
+	return nil
+}

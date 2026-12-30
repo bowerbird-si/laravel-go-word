@@ -26,11 +26,11 @@ type PackageLimits struct {
 	Attributes int
 	// Maximum relationships per package (ceiling 100_000).
 	Relationships int
-	// Maximum nodes (ceiling 500_000).
+	// Maximum nodes (500,000 in XML and 150,000 in the document model).
 	Nodes int
 	// Maximum bytes per image (ceiling 16 << 20).
 	ImageBytes int
-	// Maximum pixels per image (ceiling 32_000_000).
+	// Maximum pixels per document (ceiling 32_000_000).
 	Pixels int
 	// Maximum serialized output bytes (ceiling 128 << 20).
 	OutputBytes int

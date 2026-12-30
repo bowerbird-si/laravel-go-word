@@ -34,6 +34,9 @@ func (w *richWriter) index(table *[]string, v string) int {
 
 // RTF serializes the document as ASCII with signed UTF-16 escapes.
 func (d *Document) RTF() (string, error) {
+	if e := d.checkNumbering(); e != nil {
+		return "", e
+	}
 	w := richWriter{names: numberIndex(d.Numbering), numbers: d.Numbering, used: map[int]bool{}, fonts: []string{"Arial"}, colors: []string{""}, reset: true}
 	// The document colour table is populated by standalone body text.
 	for _, s := range d.Sections {
@@ -253,13 +256,17 @@ func (w *richWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 			w.add(`\pard`)
 		case p.Picture != nil:
 			w.picture(p.Picture)
-		case (p.Heading != nil || p.List != nil) && !p.hasNote():
+		case p.Heading != nil || p.List != nil:
 			if p.List != nil {
 				w.listStart(p.List)
 			}
 			w.add("{")
-			for _, r := range p.Runs {
-				w.rtfText(r.Text)
+			if p.hasNote() {
+				w.runs(p.Runs, depth)
+			} else {
+				for _, r := range p.Runs {
+					w.rtfText(r.Text)
+				}
 			}
 			w.add("}")
 		case p.Ruby != nil:

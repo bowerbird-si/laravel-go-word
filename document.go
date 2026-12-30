@@ -76,17 +76,20 @@ func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text,
 
 // Paragraph groups styled runs under an optional paragraph style.
 type Paragraph struct {
-	PlainText    bool
-	SkippedImage bool
-	Shape        *Shape
-	Object       *Object
-	TOC          *TOC
-	KnownPage    uint32
-	Form         *FormField
-	Control      *Control
-	Ruby         *Ruby
-	Instruction  *Instruction
-	Bookmark     string
+	importedFields []importedField
+	itemAt         int
+	pending        []placedBlock
+	PlainText      bool
+	SkippedImage   bool
+	Shape          *Shape
+	Object         *Object
+	TOC            *TOC
+	KnownPage      uint32
+	Form           *FormField
+	Control        *Control
+	Ruby           *Ruby
+	Instruction    *Instruction
+	Bookmark       string
 	// Preserve embeds braced Word field instructions from trusted application text.
 	Preserve             string
 	TextBox              *TextBox

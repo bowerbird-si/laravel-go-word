@@ -206,7 +206,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			m.paragraphFormat(format, p.List)
 			m.add("</w:pPr>")
 		}
-		if p.Preserve != "" && len(p.Runs) == 0 {
+		if p.Preserve != "" && len(p.Runs) == 0 && len(p.importedFields) == 0 {
 			m.preserve(p.Preserve)
 		}
 		if p.Object != nil {
@@ -229,7 +229,20 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			m.chartID++
 			p.Chart.inline(m, m.chartID)
 		}
-		m.runs(p.Runs)
+		pos := 0
+		for _, f := range p.importedFields {
+			if f.start < pos || f.end < f.start || f.end > len(p.Runs) {
+				continue
+			}
+			m.runs(p.Runs[pos:f.start])
+			m.add(`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">`)
+			m.literal(f.code)
+			m.add(`</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`)
+			m.runs(p.Runs[f.start:f.end])
+			m.add(`<w:r><w:fldChar w:fldCharType="end"/></w:r>`)
+			pos = f.end
+		}
+		m.runs(p.Runs[pos:])
 		m.add("</w:p>")
 	}
 }
@@ -239,6 +252,9 @@ func relationship(id, kind, target string) string {
 
 // DOCX serializes a Word2007 package in memory. For example, data, err := doc.DOCX().
 func (d *Document) DOCX() ([]byte, error) {
+	if e := d.checkNumbering(); e != nil {
+		return nil, e
+	}
 	parts := map[string][]byte{"_rels/.rels": []byte(relsStart + relationship("doc", "officeDocument", "word/document.xml") + "</Relationships>")}
 	var body, styles, types, rels markup
 	body.annotations = &annotations{}

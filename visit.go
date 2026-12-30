@@ -66,7 +66,7 @@ func (o HTMLImport) ReadWithLimits(source string, l PackageLimits) (*Document, e
 		return nil, &LimitError{"input bytes", l.InputBytes}
 	}
 	if strings.Count(source, "<") > 500000 {
-		return nil, ErrLimit
+		return nil, &LimitError{"nodes", l.Nodes}
 	}
 	tokens := html.NewTokenizer(strings.NewReader(source))
 	depth := 0
@@ -122,6 +122,9 @@ func (o HTMLImport) ReadWithLimits(source string, l PackageLimits) (*Document, e
 	if e = h.visit(root, s, &p, Font{}, 0, "", 0); e != nil {
 		return nil, e
 	}
+	if e := splitItems(&s.Paragraphs, h.budget); e != nil {
+		return nil, e
+	}
 	return h.doc, nil
 }
 
@@ -158,6 +161,9 @@ func (h *htmlInput) image(n *html.Node, css string, p *Paragraph) error {
 		data, e = h.options.Resolve(src)
 	} else {
 		if alt := ha(n, "alt"); alt != "" {
+			if e := h.budget.charge(0, len(alt)); e != nil {
+				return e
+			}
 			p.Push(alt, Font{})
 		}
 		return nil
@@ -189,6 +195,10 @@ func (h *htmlInput) image(n *html.Node, css string, p *Paragraph) error {
 		return e
 	}
 	pic.Alt = ha(n, "alt")
+	if e := h.budget.charge(0, len(pic.Alt)); e != nil {
+		return e
+	}
+	p.markItem()
 	p.Picture = pic
 	return nil
 }
@@ -309,7 +319,11 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 			*current = nil
 			for c := n.FirstChild; c != nil; c = c.NextSibling {
 				if c.Data == "caption" {
-					s.Text(cleanText(htmlContent(c)))
+					text := cleanText(htmlContent(c))
+					if e := h.budget.charge(2, len(text)); e != nil {
+						return e
+					}
+					s.Text(text)
 				}
 			}
 			return h.table(n, s, f, depth)
@@ -356,6 +370,10 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 					r.Base += htmlContent(c)
 				}
 			}
+			if e := h.budget.charge(0, len(r.Base)+len(r.Annotation)); e != nil {
+				return e
+			}
+			ensure().markItem()
 			ensure().Ruby = r
 			return nil
 		case "a":
@@ -368,13 +386,17 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 			if internal {
 				href = href[1:]
 			}
+			text := cleanText(htmlContent(n))
+			if e := h.budget.charge(0, len(text)+len(href)+len(f.Lang)+len(f.Name)); e != nil {
+				return e
+			}
 			l := Link{Target: href, Internal: internal}
 			if _, e := l.destination(); e != nil {
-				p.Push(cleanText(htmlContent(n)), f)
+				p.Push(text, f)
 				return nil
 			}
 			htmlStyle(nil, &f, css)
-			p.Runs = append(p.Runs, Run{Text: cleanText(htmlContent(n)), Font: f, Link: &l, HTMLLink: true})
+			p.Runs = append(p.Runs, Run{Text: text, Font: f, Link: &l, HTMLLink: true})
 			return nil
 		}
 		htmlStyle(*current, &f, css)
@@ -455,6 +477,9 @@ func (h *htmlInput) table(n *html.Node, s *Section, f Font, depth int) error {
 				if e := h.visit(child, tmp, &p, cellFont, depth+1, "", 0); e != nil {
 					return e
 				}
+			}
+			if e := splitItems(&tmp.Paragraphs, h.budget); e != nil {
+				return e
 			}
 			cell.Content = tmp.Paragraphs
 			cells = append(cells, cell)
