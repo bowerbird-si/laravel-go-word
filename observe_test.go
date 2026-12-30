@@ -29,6 +29,9 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	Picture              *Frame
+	Watermark            bool
+	Tile                 string
 	Heading              *uint8
 	Field                Field
 	PageBreak, TextBreak bool
@@ -64,6 +67,18 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
 		p := &Paragraph{Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
+		if v.Picture != nil {
+			data, err := os.ReadFile(v.Tile)
+			if err != nil {
+				panic(err)
+			}
+			pic, err := NewPicture(data, *v.Picture)
+			if err != nil {
+				panic(err)
+			}
+			pic.Watermark = v.Watermark
+			p.Picture = pic
+		}
 		if v.Rows != nil {
 			p.Table = &Table{Border: v.Border}
 			for _, row := range v.Rows {

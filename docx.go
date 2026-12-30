@@ -18,6 +18,7 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
+	pictures *pictures
 	rels     *markup
 	linkID   int
 	bookmark int
@@ -167,13 +168,18 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 				continue
 			}
 		}
-		if len(p.Formula) > 0 && p.Style == "" {
+		if p.Picture != nil && p.Picture.Watermark {
+			m.add("<w:p>")
+		} else if len(p.Formula) > 0 && p.Style == "" {
 			m.add("<w:p><w:r><w:rPr/></w:r>")
 		} else {
 			m.add("<w:p><w:pPr>")
 			m.property("pStyle", p.Style)
 			m.paragraphFormat(p.Format)
 			m.add("</w:pPr>")
+		}
+		if p.Picture != nil {
+			m.picture(p.Picture)
 		}
 		m.formula(p.Formula)
 		if p.Chart != nil {
@@ -242,6 +248,7 @@ func (d *Document) DOCX() ([]byte, error) {
 	}
 	parts["word/styles.xml"] = []byte(styles.String())
 	total := styles.Len()
+	body.pictures = &pictures{parts: parts, types: &types, total: &total}
 	for i, s := range d.Sections {
 		if s == nil {
 			return nil, errors.New("word: nil section")
@@ -287,6 +294,7 @@ func (d *Document) DOCX() ([]byte, error) {
 			name := id + ".xml"
 			var x, links markup
 			x.rels = &links
+			x.pictures = body.pictures
 			x.format(`<w:%s xmlns:w="%s">`, story.root, wordNS)
 			x.paragraphs(story.ps)
 			x.format("</w:%s>", story.root)

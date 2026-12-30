@@ -60,6 +60,7 @@ func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text,
 
 // Paragraph groups styled runs under an optional paragraph style.
 type Paragraph struct {
+	Picture              *Picture
 	Heading              *uint8
 	Field                Field
 	PageBreak, TextBreak bool
