@@ -17,6 +17,16 @@ Use a separate document or template instance per request. Names are case-sensiti
 | `setComplexBlock` | `SetTable` |
 | `setCheckbox` | `SetCheckbox` |
 | `setUpdateFields` | `SetUpdateFields` |
+| `cloneRowAndSetValues` | `FillRows` |
+| `cloneBlock with values` | `FillBlock` |
+| `replaceBlock` | `ReplaceBlockXML` |
+| `replaceXmlBlock` | `ReplaceXMLBlock` |
+| `setImageValue (PNG)` | `SetImage` |
+| `setChart` | `SetChart` |
+| `applyXslStyleSheet` | `TransformStories` |
+| `saveAs` | `SaveAs` |
+
+The transformation methods accept a callback. Your application supplies the engine and trusted stylesheet. Image methods receive PNG bytes from a function and skip the function when the name is absent.
 
 ## Differences
 

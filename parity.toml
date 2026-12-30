@@ -376,13 +376,15 @@ core = false
 [[ability]]
 id = "variables"
 upstream = "Template discovery, counts, split macros and delimiters"
-status = "planned"
+status = "covered"
+tests = ["template_test.go::TestSplit", "template_test.go::TestRepairAtOpen", "template_test.go::TestParallelValues"]
 core = true
 
 [[ability]]
 id = "values"
 upstream = "Scalar, array and map substitutions, limits and line endings"
-status = "planned"
+status = "covered"
+tests = ["values_test.go::TestValues", "template_test.go::TestSequential", "template_test.go::TestParallelValues", "transform_test.go::TestFiniteAndTransform"]
 core = true
 
 [[ability]]
@@ -406,7 +408,8 @@ core = false
 [[ability]]
 id = "template-check"
 upstream = "Content control checkbox substitution"
-status = "planned"
+status = "covered"
+tests = ["complex_test.go::TestCheckbox", "complex_test.go::TestControl"]
 core = false
 
 [[ability]]

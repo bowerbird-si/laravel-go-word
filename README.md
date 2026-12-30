@@ -60,7 +60,7 @@ Follows [phpoffice/phpword](https://github.com/PHPOffice/PHPWord) 1.4.0 (commit 
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| partial | 79 | 2 | 13 | 64 | 839 | 2026-12-30 |
+| partial | 79 | 5 | 13 | 61 | 839 | 2026-12-30 |
 
 Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/laravel-go-word/blob/main/parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
@@ -101,7 +101,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-go-word/blob/main/docs/i
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-23 tests · 839 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+39 tests · 839 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
