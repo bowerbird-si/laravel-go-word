@@ -19,6 +19,7 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
+	headings    []*Paragraph
 	annotations *annotations
 	markID      int
 	titles      map[uint8]string
@@ -172,6 +173,10 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			m.preserve(p.Preserve)
 			continue
 		}
+		if p.TOC != nil {
+			m.contents(p.TOC)
+			continue
+		}
 		if m.block(p) {
 			continue
 		}
@@ -236,6 +241,15 @@ func (d *Document) DOCX() ([]byte, error) {
 	body.rtl = d.Defaults.RTL != nil && *d.Defaults.RTL
 	body.lists = &numbering{defs: append([]Numbering(nil), d.Numbering...)}
 	body.add(docStart)
+	for _, s := range d.Sections {
+		if s != nil {
+			for _, p := range s.Paragraphs {
+				if p != nil && p.Heading != nil {
+					body.headings = append(body.headings, p)
+				}
+			}
+		}
+	}
 	types.add(typesStart)
 	if err := d.Properties.write(parts, &types); err != nil {
 		return nil, err

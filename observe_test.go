@@ -50,6 +50,8 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	TOC                  *TOC
+	KnownPage            uint32
 	Form                 *FormField
 	Control              *Control
 	Ruby                 *Ruby
@@ -100,7 +102,7 @@ func boolean(v any) *bool {
 func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
-		p := &Paragraph{Style: v.Style, Bookmark: v.Bookmark, Instruction: v.Instruction, Preserve: v.Preserve, List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
+		p := &Paragraph{TOC: v.TOC, KnownPage: v.KnownPage, Style: v.Style, Bookmark: v.Bookmark, Instruction: v.Instruction, Preserve: v.Preserve, List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
 		if v.Box != nil {
 			p.TextBox = v.Box
 			p.TextBox.Content = paragraphsFrom(v.Children)
