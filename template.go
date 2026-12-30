@@ -253,7 +253,7 @@ func apply(data []byte, edits []patch) ([]byte, error) {
 	b.Write(data[pos:])
 	return b.Bytes(), nil
 }
-func (t *Template) scan(data []byte, visit func(string) (string, bool)) ([]byte, error) {
+func (t *Template) scan(data []byte, picture bool, visit func(string) (string, bool)) ([]byte, error) {
 	nodes, e := spans(data)
 	if e != nil {
 		return nil, e
@@ -329,18 +329,25 @@ func (t *Template) scan(data []byte, visit func(string) (string, bool)) ([]byte,
 			if len(val) > 32<<20 {
 				return nil, ErrLimit
 			}
-			first := true
-			for line := range strings.SplitSeq(strings.ReplaceAll(strings.ReplaceAll(val, "\r\n", "\n"), "\r", "\n"), "\n") {
-				if !first {
-					m.format(`</%st><%sbr/><%st xml:space="preserve">`, prefix, prefix, prefix)
-				}
-				first = false
-				m.literal(line)
-				if m.err != nil {
-					return nil, m.err
-				}
-				if m.Len() > 32<<20 {
+			if picture {
+				m.format(`</%st>%s<%st xml:space="preserve">`, prefix, val, prefix)
+				if m.err != nil || m.Len() > 32<<20 {
 					return nil, ErrLimit
+				}
+			} else {
+				first := true
+				for line := range strings.SplitSeq(strings.ReplaceAll(strings.ReplaceAll(val, "\r\n", "\n"), "\r", "\n"), "\n") {
+					if !first {
+						m.format(`</%st><%sbr/><%st xml:space="preserve">`, prefix, prefix, prefix)
+					}
+					first = false
+					m.literal(line)
+					if m.err != nil {
+						return nil, m.err
+					}
+					if m.Len() > 32<<20 {
+						return nil, ErrLimit
+					}
 				}
 			}
 			for base+len(group[k].text) < at {
@@ -365,7 +372,7 @@ func (t *Template) Variables() ([]Variable, error) {
 	var out []Variable
 	index := map[string]int{}
 	for _, n := range t.stories {
-		_, e := t.scan(t.parts[n], func(name string) (string, bool) {
+		_, e := t.scan(t.parts[n], false, func(name string) (string, bool) {
 			i, ok := index[name]
 			if !ok {
 				i = len(out)
@@ -398,7 +405,7 @@ func (t *Template) SetValue(name, value string, limit int) error {
 	}
 	for _, n := range t.stories {
 		count := 0
-		b, e := t.scan(t.parts[n], func(key string) (string, bool) {
+		b, e := t.scan(t.parts[n], false, func(key string) (string, bool) {
 			if key != name || limit >= 0 && count >= limit {
 				return "", false
 			}

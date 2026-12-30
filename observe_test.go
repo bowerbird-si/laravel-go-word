@@ -10,6 +10,7 @@ import (
 )
 
 type recipe struct {
+	Image    string
 	Sections []struct {
 		Body, Header, Footer []recipePara
 		Page                 struct {
@@ -182,6 +183,15 @@ func observe(v recipe) (map[string]any, error) {
 				e = t.SetRich(key, str(op[2]), Font{Bold: new(true)})
 			case "setComplexBlock":
 				e = t.SetTable(key, Table{Rows: [][]Cell{{TextCell(1200, str(op[2]))}}})
+			case "setImageValue":
+				opts, _ := op[2].(map[string]any)
+				dim := func(key string) string {
+					if x, ok := opts[key]; ok {
+						return fmt.Sprint(x)
+					}
+					return ""
+				}
+				e = t.SetImage(key, ImageOptions{Width: dim("width"), Height: dim("height"), Ratio: boolean(opts["ratio"])}, func() ([]byte, error) { return os.ReadFile(v.Image) })
 			case "cloneBlock":
 				if op[3] != false {
 					e = t.CloneBlock(key, numberArg(op[2], 1), op[4] == true)
