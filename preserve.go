@@ -6,7 +6,6 @@ import (
 )
 
 func (m *markup) preserve(text string) {
-	m.add("<w:p>")
 	for len(text) > 0 {
 		before, rest, opened := strings.Cut(text, "{")
 		code, after, closed := strings.Cut(rest, "}")
@@ -26,7 +25,6 @@ func (m *markup) preserve(text string) {
 		m.add(`</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`)
 		text = after
 	}
-	m.add("</w:p>")
 }
 
 // SetStory replaces a default, first or even header or footer.

@@ -51,7 +51,8 @@ func (m *markup) format(f string, args ...any) {
 		m.add(fmt.Sprintf(f, args...))
 	}
 }
-func (m *markup) literal(s string) {
+func (m *markup) literal(s string) { m.escape(s, nil) }
+func (m *markup) escape(s string, entities *strings.Replacer) {
 	if m.err != nil {
 		return
 	}
@@ -80,7 +81,11 @@ func (m *markup) literal(s string) {
 			m.err = e
 			return
 		}
-		m.add(b.String())
+		if entities == nil {
+			m.add(b.String())
+		} else {
+			m.add(entities.Replace(b.String()))
+		}
 		if m.err != nil {
 			return
 		}
@@ -169,10 +174,6 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			m.ruby(p.Ruby)
 			continue
 		}
-		if p.Preserve != "" {
-			m.preserve(p.Preserve)
-			continue
-		}
 		if p.TOC != nil {
 			m.contents(p.TOC)
 			continue
@@ -193,7 +194,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 				continue
 			}
 		}
-		if p.Chart != nil && p.Style == "" && reflect.DeepEqual(p.Format, ParagraphFormat{}) || p.Picture != nil && p.Picture.Watermark || len(p.Runs) == 1 && p.Runs[0].Link != nil && !p.Runs[0].HTMLLink && p.Style == "" && p.List == nil && reflect.DeepEqual(p.Format, ParagraphFormat{}) {
+		if (p.Chart != nil || p.Preserve != "") && p.Style == "" && reflect.DeepEqual(p.Format, ParagraphFormat{}) || p.Picture != nil && p.Picture.Watermark || len(p.Runs) == 1 && p.Runs[0].Link != nil && !p.Runs[0].HTMLLink && p.Style == "" && p.List == nil && reflect.DeepEqual(p.Format, ParagraphFormat{}) {
 			m.add("<w:p>")
 		} else if len(p.Formula) > 0 && p.Style == "" {
 			m.add("<w:p><w:r><w:rPr/></w:r>")
@@ -204,6 +205,9 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			format.Bidi = format.Bidi || m.rtl
 			m.paragraphFormat(format, p.List)
 			m.add("</w:pPr>")
+		}
+		if p.Preserve != "" && len(p.Runs) == 0 {
+			m.preserve(p.Preserve)
 		}
 		if p.Object != nil {
 			m.object(p.Object)

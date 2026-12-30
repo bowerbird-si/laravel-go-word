@@ -12,6 +12,14 @@ type Note struct {
 	Style   string
 }
 
+// The DOCX writer supplies its own space after the reference mark.
+func (n *Note) content() []Run {
+	if len(n.Runs) > 0 && n.Runs[0].Text == " " {
+		return n.Runs[1:]
+	}
+	return n.Runs
+}
+
 // Comment starts on the containing run and covers Span runs (zero means one).
 type Comment struct {
 	Author, Initials, Date string
@@ -135,7 +143,7 @@ func (a *annotations) write(parts map[string][]byte, rels, types *markup) error 
 					x.add("</w:pPr>")
 				}
 				x.format(`<w:r><w:rPr><w:rStyle w:val="%sReference"/></w:rPr><w:%sRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>`, part.style, kind)
-				x.runs(n.Runs)
+				x.runs(n.content())
 				x.add("</w:p></w:" + kind + ">")
 			}
 		}

@@ -68,7 +68,9 @@ func readFont(f *Font, s xml.StartElement) {
 	case "color":
 		f.Colour = v
 	case "u":
-		f.Underline = v
+		if v != "none" {
+			f.Underline = v
+		}
 	}
 }
 

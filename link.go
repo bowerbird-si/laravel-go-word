@@ -17,7 +17,7 @@ func (p *Paragraph) Link(target, display string, internal bool) *Paragraph {
 	return p
 }
 func (l Link) destination() (string, error) {
-	if l.Target == "" || strings.ContainsAny(l.Target, "\r\n\t\\\x00") {
+	if l.Target == "" || strings.ContainsRune(l.Target, '"') || strings.ContainsAny(l.Target, "\r\n\t\\\x00") {
 		return "", errors.New("word: invalid link")
 	}
 	if l.Target == "#" {
@@ -26,9 +26,12 @@ func (l Link) destination() (string, error) {
 	if l.Internal {
 		return "#" + l.Target, nil
 	}
+	if scheme, rest, ok := strings.Cut(l.Target, ":"); ok && rest != "" && (strings.EqualFold(scheme, "mailto") || strings.EqualFold(scheme, "tel")) {
+		return l.Target, nil
+	}
 	scheme, rest, ok := strings.Cut(l.Target, "://")
 	if !ok || (!strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https")) || rest == "" || strings.HasPrefix(rest, "/") {
-		return "", errors.New("word: expected HTTP or HTTPS link")
+		return "", errors.New("word: unsupported link")
 	}
 	return l.Target, nil
 }

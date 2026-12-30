@@ -189,6 +189,9 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 		case "a":
 			dest := n.get(odLink, "href")
 			l = &Link{Internal: strings.HasPrefix(dest, "#"), Target: strings.TrimPrefix(dest, "#")}
+			if _, e := l.destination(); e != nil {
+				l = nil
+			}
 			if len(n.children) == 0 {
 				return push("")
 			}
@@ -218,7 +221,7 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 				if e := r.use(len(b)); e != nil {
 					return e
 				}
-				pic, e := NewPicture(b, Frame{})
+				pic, e := optionalPicture(b)
 				if e != nil {
 					return e
 				}

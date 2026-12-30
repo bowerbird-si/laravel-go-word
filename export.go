@@ -24,6 +24,11 @@ type htmlOutput struct {
 	numbers []Numbering
 }
 
+// Use the same HTML entity spellings as the Rust writer.
+var htmlEntities = strings.NewReplacer("&#39;", "'", "&#34;", "&quot;", "&#x9;", "\t", "&#xA;", "\n", "&#xD;", "&#13;")
+
+func (m *htmlOutput) literal(s string) { m.escape(s, htmlEntities) }
+
 // HTMLWith renders HTML using the supplied options.
 func (d *Document) HTMLWith(o HTMLOptions) (string, error) {
 	if e := d.Validate(); e != nil {
@@ -62,7 +67,8 @@ func (d *Document) HTMLWith(o HTMLOptions) (string, error) {
 	}
 	for i, n := range m.notes {
 		m.format(`<p id="note-%d">`, i+1)
-		m.inline(n.Runs, true)
+		// The DOCX note separator is already implicit in the HTML paragraph.
+		m.inline(n.content(), true)
 		m.add("</p>")
 	}
 	m.add("</body></html>")

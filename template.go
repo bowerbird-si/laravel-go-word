@@ -3,9 +3,11 @@ package word
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"path"
 	"sort"
@@ -27,6 +29,22 @@ type Variable struct {
 	Count int
 }
 
+// Info-ZIP Unicode Path (0x7075) is authoritative only for a matching
+// original name. Validate the resolved path before looking up any part.
+func partName(f *zip.File) string {
+	for b := f.Extra; len(b) >= 4; {
+		kind, size := binary.LittleEndian.Uint16(b), int(binary.LittleEndian.Uint16(b[2:]))
+		b = b[4:]
+		if size > len(b) {
+			break
+		}
+		if kind == 0x7075 && size >= 5 && b[0] == 1 && binary.LittleEndian.Uint32(b[1:]) == crc32.ChecksumIEEE([]byte(f.Name)) {
+			return string(b[5:size])
+		}
+		b = b[size:]
+	}
+	return f.Name
+}
 func unpack(data []byte) (map[string][]byte, error) {
 	return PackageLimits{}.unpack(data)
 }
@@ -47,7 +65,7 @@ func (l PackageLimits) unpack(data []byte) (map[string][]byte, error) {
 	left := uint64(l.ExpandedBytes)
 	var nodes, rels int
 	for _, f := range z.File {
-		n := strings.TrimSuffix(f.Name, "/")
+		n := strings.TrimSuffix(partName(f), "/")
 		key := strings.ToLower(n)
 		if n == "" || n == "." || n == ".." || strings.HasPrefix(n, "../") || strings.HasPrefix(n, "/") || path.Clean(n) != n || strings.ContainsAny(n, "\\:\x00%") || !utf8.ValidString(n) || seen[key] || f.Flags&1 != 0 || (!f.Mode().IsRegular() && !f.Mode().IsDir()) {
 			return nil, errors.New("word: invalid ZIP entry")
@@ -122,7 +140,11 @@ func (l PackageLimits) unpack(data []byte) (map[string][]byte, error) {
 	return parts, nil
 }
 func walkXML(b []byte, visit func(xml.Token, int, int) error) error {
-	dec := xml.NewDecoder(bytes.NewReader(b))
+	bom := 0
+	if bytes.HasPrefix(b, []byte{0xef, 0xbb, 0xbf}) {
+		bom = 3
+	}
+	dec := xml.NewDecoder(bytes.NewReader(b[bom:]))
 	depth, nodes, roots := 0, 0, 0
 	for {
 		start := int(dec.InputOffset())
@@ -165,7 +187,7 @@ func walkXML(b []byte, visit func(xml.Token, int, int) error) error {
 				return errors.New("word: text outside XML root")
 			}
 		}
-		if e = visit(tok, start, int(dec.InputOffset())); e != nil {
+		if e = visit(tok, start+bom, int(dec.InputOffset())+bom); e != nil {
 			return e
 		}
 	}
@@ -187,11 +209,12 @@ func (l PackageLimits) openPackage(data []byte, repair bool) (*Template, error) 
 	}
 	t := &Template{limits: l.effective(), parts: parts, left: "${", right: "}"}
 	var main string
+	var defaultMain bool
 	var headers, footers []string
 	seen := map[string]bool{}
 	e = walkXML(parts["[Content_Types].xml"], func(tok xml.Token, _, _ int) error {
 		v, ok := tok.(xml.StartElement)
-		if !ok || v.Name.Local != "Override" || v.Name.Space != "http://schemas.openxmlformats.org/package/2006/content-types" {
+		if !ok || (v.Name.Local != "Override" && v.Name.Local != "Default") || v.Name.Space != "http://schemas.openxmlformats.org/package/2006/content-types" {
 			return nil
 		}
 		var name, kind string
@@ -203,12 +226,22 @@ func (l PackageLimits) openPackage(data []byte, repair bool) (*Template, error) 
 				kind = a.Value
 			}
 		}
+		if v.Name.Local == "Default" {
+			if kind == contentType+"document.main+xml" {
+				for _, a := range v.Attr {
+					if a.Name.Local == "Extension" && a.Value == "xml" {
+						defaultMain = true
+					}
+				}
+			}
+			return nil
+		}
 		if seen[name] {
 			return errors.New("word: duplicate override")
 		}
 		seen[name] = true
 		switch kind {
-		case contentType + "document.main+xml":
+		case contentType + "document.main+xml", contentType + "template.main+xml", "application/vnd.ms-word.document.macroEnabled.main+xml", "application/vnd.ms-word.template.macroEnabledTemplate.main+xml":
 			if main != "" {
 				return errors.New("word: ambiguous document")
 			}
@@ -222,6 +255,9 @@ func (l PackageLimits) openPackage(data []byte, repair bool) (*Template, error) 
 	})
 	if e != nil {
 		return nil, e
+	}
+	if main == "" && defaultMain && !seen["word/document.xml"] && parts["word/document.xml"] != nil {
+		main = "word/document.xml"
 	}
 	if main == "" {
 		return nil, errors.New("word: missing main part")

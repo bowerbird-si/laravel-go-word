@@ -21,6 +21,13 @@ func cleanText(s string) string {
 		return r
 	}, s)
 }
+func optionalPicture(raw []byte) (*Picture, error) {
+	pic, e := NewPicture(raw, Frame{})
+	if errors.Is(e, ErrLimit) {
+		return nil, e
+	}
+	return pic, nil
+}
 
 type docInput struct {
 	t        *Template
@@ -44,6 +51,7 @@ func (r *docInput) part(name string) (*xnode, *wordPart, error) {
 	if e != nil {
 		return nil, nil, e
 	}
+	n.unwrapControls()
 	refs, e := r.t.refs(name)
 	return n, &wordPart{r, refs}, e
 }
@@ -61,6 +69,9 @@ func (r *docInput) auxiliary(refs map[string]partRef) error {
 		case "comments":
 			kind = "comment"
 		default:
+			continue
+		}
+		if _, ok := r.t.parts[rel.target]; !ok {
 			continue
 		}
 		n, part, e := r.part(rel.target)
@@ -92,6 +103,53 @@ func (r *docInput) auxiliary(refs map[string]partRef) error {
 	}
 	return nil
 }
+
+const mcNS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+
+// Resolve compatibility branches once, including choices inside runs and drawings.
+func (n *xnode) unwrapControls() {
+	var kids []*xnode
+	for _, c := range n.children {
+		if c.Name.Space == mcNS && c.Name.Local == "AlternateContent" {
+			var branch *xnode
+			for _, v := range c.children {
+				if v.Name.Space == mcNS {
+					if v.Name.Local == "Choice" {
+						branch = v
+						break
+					}
+					if v.Name.Local == "Fallback" {
+						branch = v
+					}
+				}
+			}
+			if branch != nil {
+				branch.unwrapControls()
+				kids = append(kids, branch.children...)
+			}
+			continue
+		}
+		if c.Name.Space == wordNS && c.Name.Local == "sdtPr" {
+			continue
+		}
+		c.unwrapControls()
+		if c.Name.Space == wordNS && (c.Name.Local == "sdt" || c.Name.Local == "sdtContent" || c.Name.Local == "customXml") {
+			kids = append(kids, c.children...)
+		} else {
+			kids = append(kids, c)
+		}
+	}
+	n.children = kids
+}
+func (n *xnode) boxes(out *[]*xnode) {
+	if n.Name.Space == wordNS && n.Name.Local == "txbxContent" {
+		*out = append(*out, n)
+		return
+	}
+	for _, c := range n.children {
+		c.boxes(out)
+	}
+}
 func (r *wordPart) blocks(root *xnode) ([]*Paragraph, error) {
 	var ps []*Paragraph
 	for _, n := range root.children {
@@ -104,10 +162,20 @@ func (r *wordPart) blocks(root *xnode) ([]*Paragraph, error) {
 			if e != nil {
 				return nil, e
 			}
-			if len(p.Runs) == 0 && n.child("bookmarkStart") != nil {
+			if len(p.Runs) > 0 {
+				if p.PageBreak {
+					ps = append(ps, &Paragraph{PageBreak: true})
+					p.PageBreak = false
+				}
+				if p.TextBox != nil {
+					ps = append(ps, &Paragraph{TextBox: p.TextBox})
+					p.TextBox = nil
+				}
+			}
+			if len(p.Runs) == 0 && p.TextBox == nil && p.Picture == nil && n.child("bookmarkStart") != nil {
 				continue
 			}
-			if n.child("pPr").child("sectPr") == nil || len(p.Runs) > 0 {
+			if n.child("pPr").child("sectPr") == nil || len(p.Runs) > 0 || p.TextBox != nil || p.Picture != nil {
 				ps = append(ps, p)
 			}
 		case "tbl":
@@ -140,7 +208,7 @@ func (r *wordPart) blocks(root *xnode) ([]*Paragraph, error) {
 				t.Rows = append(t.Rows, cells)
 			}
 			ps = append(ps, &Paragraph{Table: t})
-		case "sdt", "sdtContent", "customXml", "ins", "del":
+		case "ins", "del":
 			children, e := r.blocks(n)
 			if e != nil {
 				return nil, e
@@ -243,6 +311,11 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 				} else if ref := r.refs[v.get(relNS, "id")]; ref.external && ref.kind == "hyperlink" {
 					l = &Link{Target: ref.target}
 				}
+				if l != nil {
+					if _, e := l.destination(); e != nil {
+						l = nil
+					}
+				}
 			case "ins", "del":
 				rev = &Revision{Author: v.w("author"), Deleted: v.Name.Local == "del", Date: v.w("date")}
 			case "r":
@@ -282,18 +355,25 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 						id := c.w("id")
 						runs, found := r.notes[kind][id]
 						if !found {
-							return errors.New("word: missing note")
+							continue
 						}
 						delete(r.notes[kind], id)
 						p.Runs = append(p.Runs, Run{Note: &Note{Endnote: kind == "endnote", Runs: runs}})
 						continue
 					case "pict", "drawing":
-						if box := c.find(wordNS, "txbxContent"); box != nil {
-							ps, e := r.blocks(box)
-							if e != nil {
-								return e
+						var boxes []*xnode
+						c.boxes(&boxes)
+						if len(boxes) != 0 {
+							if p.TextBox == nil {
+								p.TextBox = &TextBox{Frame: Frame{Width: 140, Height: 90}}
 							}
-							p.TextBox = &TextBox{Frame: Frame{Width: 140, Height: 90}, Content: ps}
+							for _, box := range boxes {
+								ps, e := r.blocks(box)
+								if e != nil {
+									return e
+								}
+								p.TextBox.Content = append(p.TextBox.Content, ps...)
+							}
 							continue
 						}
 						if r.skip {
@@ -310,9 +390,13 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 								return ErrLimit
 							}
 							r.budget -= len(raw)
-							pic, e := NewPicture(raw, Frame{})
+							pic, e := optionalPicture(raw)
 							if e != nil {
 								return e
+							}
+							if pic == nil {
+								p.SkippedImage = true
+								continue
 							}
 							pic.Alt = c.find("urn:schemas-microsoft-com:vml", "shape").get("", "alt")
 							if pic.Alt == "" {
@@ -383,78 +467,87 @@ func (o ReadOptions) ReadDOCX(data []byte) (*Document, error) {
 		return nil, e
 	}
 	var s *Section
-	for _, block := range body.children {
-		if s == nil {
-			s = d.Section()
-		}
-		ps, e := part.blocks(&xnode{children: []*xnode{block}})
-		if e != nil {
-			return nil, e
-		}
-		s.Paragraphs = append(s.Paragraphs, ps...)
-		sect := block
-		if block.Name.Local != "sectPr" {
-			sect = block.child("pPr").child("sectPr")
-		}
-		if sect == nil {
+	for _, body := range root.children {
+		if body.Name.Space != wordNS || body.Name.Local != "body" {
 			continue
 		}
-		for _, item := range sect.children {
-			v := item.StartElement
-			switch v.Name.Local {
-			case "headerReference", "footerReference":
-				rel := part.refs[item.get(relNS, "id")]
-				if rel.external || rel.target == "" {
-					continue
-				}
-				story, source, e := r.part(rel.target)
-				if e != nil {
-					return nil, e
-				}
-				content, e := source.blocks(story)
-				if e != nil {
-					return nil, e
-				}
-				if e = s.SetStory(v.Name.Local == "footerReference", item.w("type"), content); e != nil {
-					return nil, e
-				}
-			case "pgSz":
-				if s != nil {
-					s.Page.Width = number(v, "w", s.Page.Width)
-					s.Page.Height = number(v, "h", s.Page.Height)
-				}
-			case "type":
-				if s != nil {
-					s.Page.BreakType = attr(v, "val")
-				}
-			case "vAlign":
-				if s != nil {
-					s.Page.Vertical = attr(v, "val")
-				}
-			case "pgNumType":
-				if s != nil && attr(v, "start") != "" {
-					s.Page.NumberStart = new(number(v, "start", 1))
-				}
-			case "pgMar":
-				if s != nil {
-					s.Page.HeaderHeight = number(v, "header", 720)
-					s.Page.FooterHeight = number(v, "footer", 720)
-					s.Page.Gutter = number(v, "gutter", 0)
-					for i, k := range []string{"top", "right", "bottom", "left"} {
-						s.Page.Margins[i] = number(v, k, 1440)
+		for _, block := range body.children {
+			if s == nil {
+				s = d.Section()
+			}
+			ps, e := part.blocks(&xnode{children: []*xnode{block}})
+			if e != nil {
+				return nil, e
+			}
+			s.Paragraphs = append(s.Paragraphs, ps...)
+			sect := block
+			if block.Name.Local != "sectPr" {
+				sect = block.child("pPr").child("sectPr")
+			}
+			if sect == nil {
+				continue
+			}
+			for _, item := range sect.children {
+				v := item.StartElement
+				switch v.Name.Local {
+				case "headerReference", "footerReference":
+					rel := part.refs[item.get(relNS, "id")]
+					if rel.external || rel.target == "" {
+						continue
 					}
-				}
-			case "cols":
-				if s != nil {
-					n := number(v, "num", 1)
-					if n <= 65535 {
-						s.Page.Columns = uint16(n)
+					story, source, e := r.part(rel.target)
+					if e != nil {
+						return nil, e
 					}
-					s.Page.Gap = number(v, "space", 720)
+					content, e := source.blocks(story)
+					if e != nil {
+						return nil, e
+					}
+					variant := item.w("type")
+					if variant == "odd" {
+						variant = "default"
+					}
+					if e = s.SetStory(v.Name.Local == "footerReference", variant, content); e != nil {
+						return nil, e
+					}
+				case "pgSz":
+					if s != nil {
+						s.Page.Width = number(v, "w", s.Page.Width)
+						s.Page.Height = number(v, "h", s.Page.Height)
+					}
+				case "type":
+					if s != nil {
+						s.Page.BreakType = attr(v, "val")
+					}
+				case "vAlign":
+					if s != nil {
+						s.Page.Vertical = attr(v, "val")
+					}
+				case "pgNumType":
+					if s != nil && attr(v, "start") != "" {
+						s.Page.NumberStart = new(number(v, "start", 1))
+					}
+				case "pgMar":
+					if s != nil {
+						s.Page.HeaderHeight = number(v, "header", 720)
+						s.Page.FooterHeight = number(v, "footer", 720)
+						s.Page.Gutter = number(v, "gutter", 0)
+						for i, k := range []string{"top", "right", "bottom", "left"} {
+							s.Page.Margins[i] = number(v, k, 1440)
+						}
+					}
+				case "cols":
+					if s != nil {
+						n := number(v, "num", 1)
+						if n <= 65535 {
+							s.Page.Columns = uint16(n)
+						}
+						s.Page.Gap = number(v, "space", 720)
+					}
 				}
 			}
+			s = nil
 		}
-		s = nil
 	}
 	return d, nil
 }
