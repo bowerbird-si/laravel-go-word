@@ -65,6 +65,7 @@ func (t *Template) SetCheckbox(name string, checked bool) error {
 func insertXML(b []byte, fragment string) ([]byte, error) {
 	depth := 0
 	pos, root := 0, ""
+	selfClosing := false
 	e := walkXML(b, func(tok xml.Token, start, end int) error {
 		switch tok.(type) {
 		case xml.StartElement:
@@ -76,6 +77,7 @@ func insertXML(b []byte, fragment string) ([]byte, error) {
 			depth--
 			if depth == 0 {
 				pos = start
+				selfClosing = start == end
 			}
 		}
 		return nil
@@ -83,7 +85,7 @@ func insertXML(b []byte, fragment string) ([]byte, error) {
 	if e != nil {
 		return nil, e
 	}
-	if pos >= 2 && bytes.Equal(b[pos-2:pos], []byte("/>")) {
+	if selfClosing && pos >= 2 && bytes.Equal(b[pos-2:pos], []byte("/>")) {
 		return apply(b, []patch{{pos - 2, pos, ">" + fragment + "</" + root + ">"}})
 	}
 	return apply(b, []patch{{pos, pos, fragment}})
