@@ -31,6 +31,9 @@ type recipe struct {
 	Sections     []struct {
 		Body, Header, Footer, FirstHeader, FirstFooter, EvenHeader, EvenFooter []recipePara
 		Page                                                                   struct {
+			BorderColor                                                                                                                               string
+			BorderSize                                                                                                                                *uint16
+			LineNumbering                                                                                                                             *LineNumbering
 			PaperSize, Orientation                                                                                                                    string
 			MarginTop, MarginRight, MarginBottom, MarginLeft, HeaderHeight, FooterHeight, Gutter, ColsSpace, PageSizeW, PageSizeH, PageNumberingStart *uint32
 			VAlign, BreakType                                                                                                                         string
@@ -140,7 +143,13 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 			} else if all != nil && *all {
 				small = new(false)
 			}
-			p.Push(str(r[0]), Font{RTL: f["rtl"] == true, Hidden: f["hidden"] == true, NoProof: f["noProof"] == true,
+			var shade *Shading
+			if sh, ok := f["shading"].(map[string]any); ok {
+				shade = &Shading{Pattern: str(sh["pattern"]), Fill: str(sh["fill"]), Color: str(sh["color"])}
+			} else if v, ok := f["bgColor"].(string); ok {
+				shade = &Shading{Fill: v}
+			}
+			p.Push(str(r[0]), Font{Shading: shade, Lang: str(f["lang"]), RTL: f["rtl"] == true, Hidden: f["hidden"] == true, NoProof: f["noProof"] == true,
 				Scale: int16(numberArg(f["scale"], 0)), Spacing: int16(numberArg(f["spacing"], 0)), Position: int16(numberArg(f["position"], 0)), Kerning: int16(numberArg(f["kerning"], 0)),
 				Vertical: vertical, SmallCaps: small, AllCaps: all, Highlight: str(f["fgColor"]), DoubleStrike: f["doubleStrikethrough"] == true, Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Strike: boolean(f["strikethrough"]), Size: size, Name: str(f["name"]), Colour: str(f["color"]), Underline: str(f["underline"])})
 		}
@@ -262,11 +271,16 @@ func observe(v recipe) (map[string]any, error) {
 				*k = *v
 			}
 		}
+		s.Page.BorderColor = q.BorderColor
+		s.Page.BorderSize = q.BorderSize
+		s.Page.LineNumbering = q.LineNumbering
 		s.Page.Vertical = q.VAlign
 		s.Page.BreakType = q.BreakType
 		s.Page.NumberStart = q.PageNumberingStart
 		if q.Orientation != "" {
-			s.Page.Landscape(q.Orientation == "landscape")
+			if e := s.Page.Orientation(q.Orientation); e != nil {
+				return nil, e
+			}
 		}
 		if sec.Page.ColsNum > 0 {
 			s.Page.Columns = sec.Page.ColsNum
@@ -498,6 +512,12 @@ func TestObserve(t *testing.T) {
 		out, e := observe(v)
 		if e != nil {
 			kind := "native"
+			switch e.Error() {
+			case "word: invalid line height":
+				kind = "InvalidStyleException"
+			case "word: invalid language", "word: invalid vertical alignment", "word: invalid orientation", "word: unknown paper size":
+				kind = "InvalidArgumentException"
+			}
 			if e.Error() == "word: invalid instruction" || e.Error() == "word: invalid zoom" || e.Error() == "word: invalid editing mode" || e.Error() == "word: invalid shading pattern" {
 				kind = "InvalidArgumentException"
 			}

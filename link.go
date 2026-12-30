@@ -11,11 +11,8 @@ type Link struct {
 	Internal bool
 }
 
-// Link appends a hyperlink. An empty display uses the destination.
+// Link appends a hyperlink. The display string is preserved, including an explicit empty label.
 func (p *Paragraph) Link(target, display string, internal bool) *Paragraph {
-	if display == "" {
-		display = target
-	}
 	p.Runs = append(p.Runs, Run{Text: display, Link: &Link{target, internal}})
 	return p
 }

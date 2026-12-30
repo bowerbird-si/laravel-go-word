@@ -57,7 +57,7 @@ func (m *markup) block(p *Paragraph) bool {
 	case p.Heading != nil:
 		m.add("<w:p>")
 		if *p.Heading != 0 {
-			m.format(`<w:bookmarkStart w:id="%d" w:name="_Toc%d"/>`, m.bookmark, m.bookmark)
+			m.format(`<w:bookmarkStart w:id="%d" w:name="_Toc%d"/>`, m.bookmark, m.titleIndex)
 		}
 		for _, run := range p.Runs {
 			m.add(`<w:r><w:t xml:space="preserve">`)
@@ -66,8 +66,9 @@ func (m *markup) block(p *Paragraph) bool {
 		}
 		if *p.Heading != 0 {
 			m.format(`<w:bookmarkEnd w:id="%d"/>`, m.bookmark)
+			m.bookmark++
 		}
-		m.bookmark++
+		m.titleIndex++
 		m.add("</w:p>")
 	default:
 		return false

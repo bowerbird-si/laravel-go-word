@@ -29,6 +29,9 @@ func (d *Document) Font(name string, f Font) int {
 
 // Page is the section layout in twips. Margins run clockwise from the top.
 type Page struct {
+	BorderColor                        string
+	BorderSize                         *uint16
+	LineNumbering                      *LineNumbering
 	Gutter, HeaderHeight, FooterHeight uint32
 	BreakType, Vertical                string
 	NumberStart                        *uint32
@@ -98,6 +101,8 @@ type Run struct {
 
 // Font applies character properties. Nil switches inherit the enclosing style.
 type Font struct {
+	Lang                              string
+	Shading                           *Shading
 	RTL, Hidden, NoProof              bool
 	Scale, Spacing, Kerning, Position int16
 	Vertical, Highlight               string

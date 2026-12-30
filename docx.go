@@ -19,13 +19,14 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
-	lists    *numbering
-	pictures *pictures
-	rels     *markup
-	linkID   int
-	bookmark int
-	depth    int
-	chartID  int
+	titleIndex int
+	lists      *numbering
+	pictures   *pictures
+	rels       *markup
+	linkID     int
+	bookmark   int
+	depth      int
+	chartID    int
 	strings.Builder
 	err error
 }
@@ -131,6 +132,7 @@ func (m *markup) font(f Font) {
 	if f.NoProof {
 		m.property("noProof", "1")
 	}
+	m.language(f)
 	if f.RTL {
 		m.add("<w:rtl/>")
 	}
@@ -340,6 +342,7 @@ func (d *Document) DOCX() ([]byte, error) {
 			body.property("type", p.BreakType)
 		}
 		body.format(`<w:pgSz w:w="%d" w:h="%d" w:orient="%s"/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="%d" w:footer="%d" w:gutter="%d"/>`, p.Width, p.Height, orientation, p.Margins[0], p.Margins[1], p.Margins[2], p.Margins[3], p.HeaderHeight, p.FooterHeight, p.Gutter)
+		body.pageDetails(p)
 		if p.NumberStart != nil {
 			body.format(`<w:pgNumType w:start="%d"/>`, *p.NumberStart)
 		}
