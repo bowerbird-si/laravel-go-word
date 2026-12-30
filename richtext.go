@@ -9,9 +9,11 @@ import (
 )
 
 type richWriter struct {
-	names   map[string]int
-	numbers []Numbering
-	used    map[int]bool
+	names     map[string]int
+	numbers   []Numbering
+	instances listInstances
+	depths    map[int]uint8
+	used      map[int]bool
 	markup
 	colors []string
 	fonts  []string
@@ -338,6 +340,13 @@ func (w *richWriter) listStart(item *ListItem) {
 			return
 		}
 	}
+	if item.Name != "" && item.Instance != 0 {
+		id = w.instances.resolve(item.Instance, id)
+		if w.depths == nil {
+			w.depths = map[int]uint8{}
+		}
+		w.depths[id] = max(w.depths[id], item.Level)
+	}
 	w.used[id] = true
 	w.format(`{\ls%d\ilvl%d `, id, item.Level)
 }
@@ -348,9 +357,16 @@ func (w *richWriter) listTable(out *markup) {
 	out.add(`{\*\listtable`)
 	var overrides markup
 	overrides.add(`{\*\listoverridetable`)
-	for id := 1; id <= len(w.numbers)+10; id++ {
-		if !w.used[id] {
+	// Writer continues a sequence when overrides share a listid.
+	// Keep the template id and serialize only the levels each instance uses.
+	for sequence := 1; sequence < 5000+len(w.instances.defs); sequence++ {
+		if !w.used[sequence] {
 			continue
+		}
+		id, count := sequence, 9
+		if sequence >= 5000 {
+			id = w.instances.defs[sequence-5000]
+			count = 1 + int(w.depths[sequence])
 		}
 		var levels []Level
 		if id <= 10 {
@@ -359,7 +375,7 @@ func (w *richWriter) listTable(out *markup) {
 			levels = w.numbers[id-11].Levels
 		}
 		out.format(`{\list\listtemplateid%d\listhybrid`, id)
-		for i := range 9 {
+		for i := range count {
 			level := Level{Format: "bullet"}
 			if i < len(levels) {
 				level = levels[i]
@@ -377,8 +393,12 @@ func (w *richWriter) listTable(out *markup) {
 			}
 			out.format(`\fi-360\li%d}`, 720*(i+1))
 		}
-		out.format(`\listid%d}`, id)
-		overrides.format(`{\listoverride\listid%d\listoverridecount0\ls%d}`, id, id)
+		out.format(`\listid%d}`, sequence)
+		if sequence == id {
+			overrides.format(`{\listoverride\listid%d\listoverridecount0\ls%d}`, id, id)
+		} else {
+			overrides.format(`{\listoverride\listid%d\listoverridecount1{\lfolevel\listoverridestartat\levelstartat%d}\ls%d}`, sequence, listInitial(w.numbers[id-11]), sequence)
+		}
 	}
 	out.add("}")
 	out.add(overrides.String())

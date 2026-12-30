@@ -114,7 +114,7 @@ func (m *htmlOutput) blocks(ps []*Paragraph, depth int) {
 				return
 			}
 		}
-		if previous != nil && item != nil && (item.Preset != previous.Preset || item.Name != previous.Name) {
+		if previous != nil && item != nil && (item.Instance != previous.Instance || item.Preset != previous.Preset || item.Name != previous.Name) {
 			closeLists(m, tags, 0)
 			tags = nil
 		}

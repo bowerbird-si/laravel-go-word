@@ -8,13 +8,15 @@ import (
 
 // ListItem refers to a named scheme or legacy preset at a zero-based level.
 type ListItem struct {
-	Name   string
-	Preset int
-	Level  uint8
+	Instance int // Nonzero for independent restarts of the same style.
+	Name     string
+	Preset   int
+	Level    uint8
 }
 
 // Numbering defines one named sequence. Give independent sequences distinct names.
 type Numbering struct {
+	Instances  int // Count of independent HTML sequences using this style.
 	Name, Type string
 	Levels     []Level
 }
@@ -37,9 +39,10 @@ func numberIndex(defs []Numbering) map[string]int {
 }
 
 type numbering struct {
-	names map[string]int
-	defs  []Numbering
-	ids   map[int]int
+	instances listInstances
+	names     map[string]int
+	defs      []Numbering
+	ids       map[int]int
 }
 
 func preset(kind int) Numbering {
@@ -83,7 +86,7 @@ func (n *numbering) resolve(item ListItem) (int, error) {
 			n.names = numberIndex(n.defs)
 		}
 		if i, ok := n.names[item.Name]; ok && int(item.Level) < len(n.defs[i].Levels) {
-			return i + 1, nil
+			return n.instances.resolve(item.Instance, i+1), nil
 		}
 		return 0, errors.New("word: undefined numbering level")
 	}
@@ -146,7 +149,14 @@ func (n *numbering) xml() ([]byte, error) {
 		x.add("</w:abstractNum>")
 	}
 	for i := range n.defs {
+		if n.defs[i].Instances > 0 && n.instances.ids[[2]int{0, i + 1}] == 0 {
+			continue
+		}
 		x.format(`<w:num w:numId="%d"><w:abstractNumId w:val="%d"/></w:num>`, i+1, i+1)
+	}
+	for i, id := range n.instances.defs {
+		start := listInitial(n.defs[id-1])
+		x.format(`<w:num w:numId="%d"><w:abstractNumId w:val="%d"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="%d"/></w:lvlOverride></w:num>`, 5000+i, id, start)
 	}
 	x.add("</w:numbering>")
 	return []byte(x.String()), x.err
@@ -157,4 +167,35 @@ func (d *Document) checkNumbering() error {
 		return &LimitError{"numbering", 4096}
 	}
 	return nil
+}
+
+type listInstances struct {
+	ids  map[[2]int]int
+	defs []int
+}
+
+func (l *listInstances) resolve(instance, id int) int {
+
+	if l.ids == nil {
+		l.ids = map[[2]int]int{}
+	}
+	key := [2]int{instance, id}
+	if instance == 0 {
+		l.ids[key] = id
+		return id
+	}
+	if v, ok := l.ids[key]; ok {
+		return v
+	}
+	// Named styles and presets occupy ids below 5000.
+	v := 5000 + len(l.defs)
+	l.ids[key] = v
+	l.defs = append(l.defs, id)
+	return v
+}
+func listInitial(n Numbering) uint32 {
+	if len(n.Levels) > 0 && n.Levels[0].Start != nil {
+		return *n.Levels[0].Start
+	}
+	return 1
 }

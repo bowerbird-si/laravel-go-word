@@ -223,13 +223,24 @@ func (w *odWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 				x.err = ErrLimit
 				return
 			}
-			name := w.listStyle(p.List)
-			for range level {
-				x.format(`<text:list text:style-name="%s"><text:list-item>`, name)
+			same := func(j int) bool {
+				return level == 1 && j >= 0 && j < len(ps) && ps[j].List != nil && *ps[j].List == *p.List
+			}
+			if same(i - 1) {
+				x.add("<text:list-item>")
+			} else {
+				name := w.listStyle(p.List)
+				for range level {
+					x.format(`<text:list text:style-name="%s"><text:list-item>`, name)
+				}
 			}
 			x.add("<text:p>")
 			w.runs(p.Runs, true, depth+1)
 			x.add("</text:p>")
+			if same(i + 1) {
+				x.add("</text:list-item>")
+				continue
+			}
 			for range level {
 				x.add("</text:list-item></text:list>")
 			}

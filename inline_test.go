@@ -242,7 +242,7 @@ func TestRepeatedParts(t *testing.T) {
 	if len(d.Numbering) != 1 {
 		t.Error("numbering")
 	}
-	if out, e := d.RTF(); e != nil || len(out) >= 10000 {
+	if out, e := d.RTF(); e != nil || len(out) >= 40000 || strings.Count(out, `\listoverridecount1`) != 100 {
 		t.Error("list output", e, len(out))
 	}
 	b, e := os.ReadFile("testdata/inline/field.docx")

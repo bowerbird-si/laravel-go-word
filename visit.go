@@ -19,7 +19,7 @@ type HTMLImport struct {
 func ReadHTML(src string) (*Document, error) { return (HTMLImport{}).Read(src) }
 
 type htmlInput struct {
-	lists   map[string]string
+	lists   map[string]int
 	options HTMLImport
 	limits  PackageLimits
 	doc     *Document
@@ -61,15 +61,21 @@ func (o HTMLImport) Read(source string) (*Document, error) {
 
 // ReadWithLimits checks HTML input, traversal and image budgets.
 func (o HTMLImport) ReadWithLimits(source string, l PackageLimits) (*Document, error) {
+	return o.fragment(source, l, nil)
+}
+func htmlListKey(l Level) string {
+	key := l.Format
+	if l.Start != nil {
+		key += strconv.Itoa(int(*l.Start))
+	}
+	return key
+}
+func (o HTMLImport) fragment(source string, l PackageLimits, numbers []Numbering) (*Document, error) {
 	l = l.effective()
 	if len(source) > l.InputBytes {
 		return nil, &LimitError{"input bytes", l.InputBytes}
 	}
-	if strings.Count(source, "<") > 500000 {
-		return nil, &LimitError{"nodes", l.Nodes}
-	}
 	tokens := html.NewTokenizer(strings.NewReader(source))
-	depth := 0
 	for n := 0; ; n++ {
 		if n > 2*l.Nodes {
 			return nil, &LimitError{"nodes", l.Nodes}
@@ -78,36 +84,47 @@ func (o HTMLImport) ReadWithLimits(source string, l PackageLimits) (*Document, e
 		if k == html.ErrorToken {
 			break
 		}
-		if k == html.EndTagToken {
-			depth = max(0, depth-1)
-		}
-		if k != html.StartTagToken && k != html.SelfClosingTagToken {
+		if k != html.StartTagToken && k != html.SelfClosingTagToken && k != html.EndTagToken {
 			continue
 		}
-		name, more := tokens.TagName()
+		_, more := tokens.TagName()
 		for i := 0; more; i++ {
 			if i >= l.Attributes {
 				return nil, &LimitError{"attributes", l.Attributes}
 			}
 			_, _, more = tokens.TagAttr()
 		}
-		if depth >= l.Depth {
-			return nil, &LimitError{"depth", l.Depth}
-		}
-		switch string(name) {
-		case "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr":
-		default:
-			if k == html.StartTagToken {
-				depth++
-			}
-		}
+
 	}
 	root, e := html.Parse(strings.NewReader(source))
 	if e != nil {
 		return nil, e
 	}
-	h := &htmlInput{options: o, lists: map[string]string{}, doc: new(Document), rules: make(map[string]string), budget: newBudget(l), limits: l}
+	h := &htmlInput{options: o, lists: map[string]int{}, doc: &Document{Numbering: numbers}, rules: make(map[string]string), budget: newBudget(l), limits: l}
+	for i, n := range numbers {
+		if n.Instances > 0 && len(n.Levels) > 0 {
+			h.lists[htmlListKey(n.Levels[0])] = i + 1
+		}
+	}
+	nodes := 0
 	for n := range root.Descendants() {
+		nodes++
+		if nodes > l.Nodes {
+			return nil, &LimitError{"nodes", l.Nodes}
+		}
+		if n.Type == html.ElementNode {
+			depth := 0
+			for a := n; a != root; a = a.Parent {
+				depth++
+				if depth > l.Depth {
+					return nil, &LimitError{"depth", l.Depth}
+				}
+			}
+			if len(n.Attr) > l.Attributes {
+				return nil, &LimitError{"attributes", l.Attributes}
+			}
+		}
+
 		if n.Type == html.ElementNode && n.Data == "style" {
 			for rule := range strings.SplitSeq(htmlContent(n), "}") {
 				key, css, ok := strings.Cut(rule, "{")
@@ -119,7 +136,7 @@ func (o HTMLImport) ReadWithLimits(source string, l PackageLimits) (*Document, e
 	}
 	s := h.doc.Section()
 	var p *Paragraph
-	if e = h.visit(root, s, &p, Font{}, 0, "", 0); e != nil {
+	if e = h.visit(root, s, &p, Font{}, 0, "", 0, 0); e != nil {
 		return nil, e
 	}
 	if e := splitItems(&s.Paragraphs, h.budget); e != nil {
@@ -133,11 +150,11 @@ func (o HTMLImport) Append(d *Document, section *Section, source string) error {
 	if d == nil || section == nil {
 		return errors.New("word: missing import target")
 	}
-	doc, e := o.Read(source)
+	doc, e := o.fragment(source, PackageLimits{}, append([]Numbering(nil), d.Numbering...))
 	if e != nil {
 		return e
 	}
-	d.Numbering = append(d.Numbering, doc.Numbering...)
+	d.Numbering = doc.Numbering
 	section.Paragraphs = append(section.Paragraphs, doc.Sections[0].Paragraphs...)
 	return nil
 }
@@ -202,7 +219,7 @@ func (h *htmlInput) image(n *html.Node, css string, p *Paragraph) error {
 	p.Picture = pic
 	return nil
 }
-func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font, depth int, list string, level uint8) error {
+func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font, depth int, list string, level uint8, instance int) error {
 	if depth > h.limits.Depth {
 		return &LimitError{"depth", h.limits.Depth}
 	}
@@ -273,7 +290,7 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 				(*current).Style = "Heading" + tag[1:]
 			}
 			if tag == "li" && list != "" {
-				(*current).List = &ListItem{Name: list, Level: level}
+				(*current).List = &ListItem{Instance: instance, Name: list, Level: level}
 			}
 		case "div", "section", "blockquote", "header", "footer":
 			block = true
@@ -287,6 +304,7 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 				}
 				level++
 			} else {
+
 				list = "HTML" + strconv.Itoa(len(h.doc.Numbering)+1)
 				a := preset(3)
 				if tag == "ol" {
@@ -300,20 +318,25 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 						a.Levels[0].Start = new(uint32(start))
 					}
 				}
-				key := a.Levels[0].Format
-				if start := a.Levels[0].Start; start != nil {
-					key += strconv.Itoa(int(*start))
-				}
-				if v := h.lists[key]; v != "" {
-					list = v
-				} else {
-					if len(h.lists) >= 4096 {
+				key := htmlListKey(a.Levels[0])
+				id := h.lists[key]
+				if id == 0 {
+					if len(h.doc.Numbering) >= 4096 {
 						return &LimitError{"numbering", 4096}
 					}
-					h.lists[key] = list
+					for _, n := range h.doc.Numbering {
+						if n.Name == list {
+							list += "_"
+						}
+					}
 					a.Name = list
 					h.doc.Numbering = append(h.doc.Numbering, a)
+					id = len(h.doc.Numbering)
+					h.lists[key] = id
 				}
+				def := &h.doc.Numbering[id-1]
+				def.Instances++
+				list, instance = def.Name, def.Instances
 			}
 		case "table":
 			*current = nil
@@ -402,7 +425,7 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 		htmlStyle(*current, &f, css)
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if e := h.visit(c, s, current, f, depth+1, list, level); e != nil {
+		if e := h.visit(c, s, current, f, depth+1, list, level, instance); e != nil {
 			return e
 		}
 	}
@@ -474,7 +497,7 @@ func (h *htmlInput) table(n *html.Node, s *Section, f Font, depth int) error {
 			tmp := new(Section)
 			var p *Paragraph
 			for child := c.FirstChild; child != nil; child = child.NextSibling {
-				if e := h.visit(child, tmp, &p, cellFont, depth+1, "", 0); e != nil {
+				if e := h.visit(child, tmp, &p, cellFont, depth+1, "", 0, 0); e != nil {
 					return e
 				}
 			}
