@@ -57,6 +57,10 @@ The same code is in [`example_test.go`](example_test.go); CI compiles it, and ru
 
 Add text with `doc.Section().Text("Order A-42")`. In your handler, call `laravelword.Config{}.Download(&doc, "order")` and check its error before returning the response. See [Getting started](docs/getting-started.md) for storage, configuration and repeated template blocks.
 
+## Convert documents
+
+Read DOCX, DOCM, DOTX, DOTM, ODT, HTML, RTF or the main text of Word 97–2003 DOC files. Write DOCX, ODT, HTML or RTF. A new DOCX omits macros. Editing a template preserves untouched parts, including macros. See [Conversion limits](docs/getting-started.md#convert-a-document).
+
 ## PHP parity
 
 <!-- kit:parity -->
@@ -105,7 +109,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-go-word/blob/main/docs/i
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-71 tests · 839 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+74 tests · 839 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

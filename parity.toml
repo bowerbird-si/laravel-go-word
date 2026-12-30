@@ -11,7 +11,7 @@ url = "https://github.com/PHPOffice/PHPWord"
 
 [fixtures]
 count = 839
-source = "github.com/bowerbird-si/laravel-rust-word@a4151e2a1d3dd39b99218fc8fd4c26b0c1c8a1e1:conformance/fixtures"
+source = "github.com/bowerbird-si/laravel-rust-word@78542d09a4c49a45ba41a5a31c69d915a2d98684:conformance/fixtures"
 path = "conformance/fixtures"
 
 [parity]
