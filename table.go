@@ -4,12 +4,15 @@ import "errors"
 
 // Table contains ordered rows of physical cells and an optional border width.
 type Table struct {
-	Rows   [][]Cell
-	Border *uint16
+	Format     *TableFormat
+	RowFormats []RowFormat
+	Rows       [][]Cell
+	Border     *uint16
 }
 
 // Cell holds a twip width, grid span, vertical merge marker and paragraph blocks.
 type Cell struct {
+	Format  CellFormat
 	Width   uint32
 	Span    uint16
 	Merge   string
@@ -28,16 +31,7 @@ func (m *markup) table(t *Table) {
 	m.depth++
 	defer func() { m.depth-- }()
 	m.add("<w:tbl>")
-	if t.Border == nil {
-		m.add("<w:tblPr/>")
-	}
-	if t.Border != nil {
-		m.add("<w:tblPr><w:tblBorders>")
-		for _, k := range []string{"top", "left", "bottom", "right", "insideH", "insideV"} {
-			m.format(`<w:%s w:val="single" w:sz="%d" w:color="000000"/>`, k, *t.Border)
-		}
-		m.add("</w:tblBorders></w:tblPr>")
-	}
+	m.tableProperties(t)
 	var grid []Cell
 	for _, row := range t.Rows {
 		if len(row) > len(grid) {
@@ -49,8 +43,13 @@ func (m *markup) table(t *Table) {
 		m.format(`<w:gridCol w:w="%d"/>`, c.Width)
 	}
 	m.add("</w:tblGrid>")
-	for _, row := range t.Rows {
-		m.add("<w:tr><w:trPr/>")
+	for i, row := range t.Rows {
+		m.add("<w:tr>")
+		if i < len(t.RowFormats) {
+			m.rowProperties(t.RowFormats[i])
+		} else {
+			m.add("<w:trPr/>")
+		}
 		for _, c := range row {
 			if m.err != nil {
 				return
@@ -66,7 +65,8 @@ func (m *markup) table(t *Table) {
 				}
 				m.property("vMerge", c.Merge)
 			}
-			m.add("<w:noWrap/></w:tcPr>")
+			m.cellProperties(c.Format)
+			m.add("</w:tcPr>")
 			for _, p := range c.Content {
 				if p == nil || p.Chart != nil {
 					m.err = errors.New("word: invalid cell content")

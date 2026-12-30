@@ -30,6 +30,8 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	TableStyle           *TableFormat
+	RowStyles            []RowFormat
 	Box                  *TextBox
 	Children             []recipePara
 	List                 *ListItem
@@ -41,6 +43,7 @@ type recipePara struct {
 	PageBreak, TextBreak bool
 	Format               ParagraphFormat
 	Rows                 [][]struct {
+		Style   CellFormat
 		Width   uint32
 		Span    uint16
 		Merge   string
@@ -88,11 +91,11 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 			p.Picture = pic
 		}
 		if v.Rows != nil {
-			p.Table = &Table{Border: v.Border}
+			p.Table = &Table{Border: v.Border, Format: v.TableStyle, RowFormats: v.RowStyles}
 			for _, row := range v.Rows {
 				var cells []Cell
 				for _, c := range row {
-					cells = append(cells, Cell{Width: c.Width, Span: c.Span, Merge: c.Merge, Content: paragraphsFrom(c.Content)})
+					cells = append(cells, Cell{Format: c.Style, Width: c.Width, Span: c.Span, Merge: c.Merge, Content: paragraphsFrom(c.Content)})
 				}
 				p.Table.Rows = append(p.Table.Rows, cells)
 			}
@@ -404,6 +407,9 @@ func TestObserve(t *testing.T) {
 		out, e := observe(v)
 		if e != nil {
 			kind := "native"
+			if e.Error() == "word: invalid shading pattern" {
+				kind = "InvalidArgumentException"
+			}
 			if e.Error() == "word: no matching table row" {
 				kind = "Exception"
 			}
