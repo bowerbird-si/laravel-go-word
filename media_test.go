@@ -53,3 +53,48 @@ func TestEmptyImageDimensions(t *testing.T) {
 		}
 	}
 }
+
+func TestImageBatch(t *testing.T) {
+	var d Document
+	d.Section().Text("${a} ${a} ${b}")
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	w, e := OpenTemplate(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	tile, e := os.ReadFile("conformance/assets/tile.png")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if w.SetImages([]string{"a", "b"}, []ImageOptions{{}, {}}, func(i int) ([]byte, error) {
+		if i == 0 {
+			return tile, nil
+		}
+		return []byte("bad"), nil
+	}) == nil {
+		t.Fatal("expected invalid image")
+	}
+	vars, e := w.Variables()
+	if e != nil || len(vars) != 2 || vars[0].Count != 2 {
+		t.Fatal("partial batch")
+	}
+	limit := 1
+	calls := 0
+	e = w.SetImages([]string{"a", "absent", "b"}, []ImageOptions{{Limit: &limit}, {}}, func(i int) ([]byte, error) {
+		calls++
+		if i != 0 {
+			t.Fatal("unused image loaded")
+		}
+		return tile, nil
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	vars, e = w.Variables()
+	if e != nil || calls != 1 || len(vars) != 1 || vars[0].Count != 1 {
+		t.Fatal(vars, e, calls)
+	}
+}

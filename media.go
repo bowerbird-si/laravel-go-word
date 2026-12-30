@@ -5,7 +5,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"image/png"
 	"path"
 	"regexp"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 type ImageOptions struct {
 	Width, Height string
 	Ratio         *bool
+	Limit         *int // Maximum replacements per story. Nil replaces all.
 }
 
 var dimension = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)(cm|mm|in|pt|pc|px|%|em|ex)?$`)
@@ -133,8 +133,11 @@ func addRel(parts map[string][]byte, source, kind, target string) (string, error
 	return "", ErrLimit
 }
 
-// SetImage replaces matching template macros with a caller-provided PNG. The supplier runs at most once.
+// SetImage replaces matching template macros with a caller-provided PNG, JPEG or GIF. The supplier runs at most once.
 func (t *Template) SetImage(name string, options ImageOptions, load func() ([]byte, error)) error {
+	if options.Limit != nil && *options.Limit == 0 {
+		return nil
+	}
 	vars, e := t.Variables()
 	if e != nil {
 		return e
@@ -157,17 +160,8 @@ func (t *Template) SetImage(name string, options ImageOptions, load func() ([]by
 	if e != nil {
 		return e
 	}
-	if len(b) > 16<<20 {
-		return ErrLimit
-	}
-	cfg, e := png.DecodeConfig(bytes.NewReader(b))
+	pic, e := t.limits.NewPicture(b, Frame{})
 	if e != nil {
-		return e
-	}
-	if uint64(cfg.Width)*uint64(cfg.Height) > 32000000 {
-		return ErrLimit
-	}
-	if _, e = png.Decode(bytes.NewReader(b)); e != nil {
 		return e
 	}
 	next := make(map[string][]byte, len(t.parts))
@@ -189,7 +183,7 @@ func (t *Template) SetImage(name string, options ImageOptions, load func() ([]by
 		target := media[dir]
 		if target == "" {
 			for i := 1; ; i++ {
-				target = fmt.Sprintf("media/image%d.png", i)
+				target = fmt.Sprintf("media/image%d.%s", i, pic.kind)
 				if _, exists := next[dir+target]; !exists {
 					break
 				}
@@ -203,7 +197,7 @@ func (t *Template) SetImage(name string, options ImageOptions, load func() ([]by
 			var m markup
 			m.add(`<Override PartName="/`)
 			m.literal(dir + target)
-			m.add(`" ContentType="image/png"/>`)
+			m.add(`" ContentType="image/` + pic.kind + `"/>`)
 			if m.err != nil {
 				return m.err
 			}
@@ -216,11 +210,13 @@ func (t *Template) SetImage(name string, options ImageOptions, load func() ([]by
 		if e != nil {
 			return e
 		}
+		count := 0
 		next[story], e = t.scan(t.parts[story], true, func(k string) (string, bool) {
-			if !match(k) {
+			if !match(k) || options.Limit != nil && *options.Limit >= 0 && count >= *options.Limit {
 				return "", false
 			}
-			style := options.dimensions(strings.TrimPrefix(strings.TrimPrefix(k, name), ":"), cfg.Width, cfg.Height)
+			count++
+			style := options.dimensions(strings.TrimPrefix(strings.TrimPrefix(k, name), ":"), pic.width, pic.height)
 			return fmt.Sprintf(`<w:pict xmlns:w="%s" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="%s"><v:shape type="#_x0000_t75" filled="f" stroked="f" style="%s"><v:imagedata r:id="%s" o:title=""/></v:shape></w:pict>`, wordNS, relNS, style, id), true
 		})
 		if e != nil {
@@ -321,6 +317,49 @@ func (t *Template) SetChart(name string, chart Chart) error {
 	replacement := strings.Replace(x.String(), fmt.Sprintf(`r:id="chart%d"`, id), `r:id="`+rel+`"`, 1)
 	if e = next.patchMain(patch{selected.start, selected.end, replacement}); e != nil {
 		return e
+	}
+	t.parts = next.parts
+	return nil
+}
+
+// SetImages replaces names atomically. Source zero is the fallback when
+// fewer option records than names are supplied. Only matching sources load.
+func (t *Template) SetImages(names []string, options []ImageOptions, load func(int) ([]byte, error)) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if len(options) == 0 || load == nil {
+		return errors.New("word: missing image options or supplier")
+	}
+	next := *t
+	var fallback []byte
+	work := 512 << 20
+	for i, name := range names {
+		if i >= len(options) {
+			i = 0
+		}
+		for _, part := range next.parts {
+			work -= len(part)
+			if work < 0 {
+				return ErrLimit
+			}
+		}
+		err := next.SetImage(name, options[i], func() ([]byte, error) {
+			if i != 0 {
+				return load(i)
+			}
+			if fallback == nil {
+				data, e := load(0)
+				if e != nil {
+					return nil, e
+				}
+				fallback = bytes.Clone(data)
+			}
+			return fallback, nil
+		})
+		if err != nil {
+			return err
+		}
 	}
 	t.parts = next.parts
 	return nil
