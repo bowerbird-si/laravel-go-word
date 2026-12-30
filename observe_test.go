@@ -404,6 +404,9 @@ func TestObserve(t *testing.T) {
 		out, e := observe(v)
 		if e != nil {
 			kind := "native"
+			if e.Error() == "word: no matching table row" {
+				kind = "Exception"
+			}
 			if e.Error() == "word: unsupported Word expression" {
 				kind = "NotImplementedException"
 			}

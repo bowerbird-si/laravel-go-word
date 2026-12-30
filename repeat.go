@@ -9,10 +9,10 @@ import (
 )
 
 type element struct {
-	kind               string
-	start, end, parent int
-	text               strings.Builder
-	restart, continued bool
+	kind                                     string
+	start, end, parent                       int
+	text                                     strings.Builder
+	restart, continued, implicit, properties bool
 }
 
 func elements(data []byte) ([]*element, error) {
@@ -29,13 +29,19 @@ func elements(data []byte) ([]*element, error) {
 			if v.Name.Space == wordNS {
 				kind = v.Name.Local
 			}
+			if kind == "trPr" && parent >= 0 && list[parent].kind == "tr" {
+				list[parent].properties = true
+			}
 			if kind == "vMerge" {
 				for i := len(stack) - 1; i >= 0; i-- {
 					r := list[stack[i]]
 					if r.kind == "tr" {
-						restart := false
+						restart, explicit := false, false
 						for _, a := range v.Attr {
-							if a.Name.Local == "val" && a.Value == "restart" {
+							if a.Name.Space == wordNS && a.Name.Local == "val" {
+								explicit = true
+							}
+							if a.Name.Space == wordNS && a.Name.Local == "val" && a.Value == "restart" {
 								restart = true
 							}
 						}
@@ -43,6 +49,7 @@ func elements(data []byte) ([]*element, error) {
 							r.restart = true
 						} else {
 							r.continued = true
+							r.implicit = r.implicit || !explicit
 						}
 						break
 					}
@@ -245,7 +252,7 @@ func (t *Template) FillBlock(name string, rows []map[string]string) error {
 // CloneRow repeats the row containing name, including vertically merged continuation rows.
 func (t *Template) CloneRow(name string, count int) error { return t.rows(name, count, false) }
 
-// DeleteRow removes the matching row group, including an otherwise empty table.
+// DeleteRow removes the matching row and implicit continuations. A row with properties leaves the table grid.
 func (t *Template) DeleteRow(name string) error { return t.rows(name, 0, true) }
 func (t *Template) rows(name string, count int, remove bool) error {
 	list, e := elements(t.parts[t.stories[0]])
@@ -271,7 +278,7 @@ func (t *Template) rows(name string, count int, remove bool) error {
 			if r.kind != "tr" || r.parent != row.parent || r == row {
 				continue
 			}
-			if r.start > row.start && row.restart && r.continued {
+			if r.start > row.start && row.restart && r.continued && (!remove || r.implicit) {
 				last = r
 				continue
 			}
@@ -280,7 +287,7 @@ func (t *Template) rows(name string, count int, remove bool) error {
 				break
 			}
 		}
-		if remove && !others {
+		if remove && !others && !row.properties {
 			return t.repeat(table.start, table.end, 0, 0, 0, false, list)
 		}
 		return t.repeat(row.start, last.end, row.start, last.end, count, true, list)
