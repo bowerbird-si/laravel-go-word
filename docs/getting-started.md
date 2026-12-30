@@ -51,6 +51,12 @@ Content-Disposition: attachment; filename="order.docx"
 
 Choose the filename in your application. Treat templates as trusted files. Editing keeps unrelated parts, which may contain external links and embedded objects.
 
+## Laravel downloads and storage
+
+Set `WORD_FORMAT` to `Word2007`, `ODText`, `RTF` or `HTML`. The default is `Word2007`. Supply a filename stem using letters, digits, hyphens and underscores. The download method adds the extension.
+
+Import the `laravelword` subpackage. Read configuration with `laravelword.FromEnv(env)`. In a handler, check the error from `cfg.Download(&doc, "order")` before returning the response. Save a copy with `cfg.Store(ctx, disk, "orders/order.docx", &doc)`.
+
 ## Next
 
 See [Migrating from PHP](migrating-from-php.md) for the behavioural contract.

@@ -9,15 +9,6 @@ commit = "6d75328229bc93790b37e93741adf70646cea958"     # the full commit SHA of
 license = "LGPL-3.0-only"
 url = "https://github.com/PHPOffice/PHPWord"
 
-[environment]
-# The normative PHP environment, pinned by digest. Fixtures generated elsewhere are not committed.
-image = "dunglas/frankenphp:1.13.1-php8.4-bookworm@sha256:433c1d21d37e256069cd65fbb475cc0d2f75240e49a20584712bbe155b033814"
-php = "8.4"
-
-[environment.packages]
-"phpoffice/phpword" = "1.4.0"
-"phpoffice/math" = "0.3.0"
-
 [fixtures]
 count = 839
 source = "github.com/bowerbird-si/laravel-rust-word@af09c066cd2a2bcb73a631349f993e5061629df5:conformance/fixtures"
@@ -270,19 +261,22 @@ core = false
 [[ability]]
 id = "units"
 upstream = "Physical dimensions, angle and CSS conversions"
-status = "planned"
+status = "covered"
+tests = ["conversion_test.go::TestConversions"]
 core = false
 
 [[ability]]
 id = "colours"
 upstream = "HTML and named colour conversion"
-status = "planned"
+status = "covered"
+tests = ["conversion_test.go::TestConversions"]
 core = false
 
 [[ability]]
 id = "escaping"
 upstream = "Output escaping switch and special characters"
-status = "planned"
+status = "diverged"
+reason = "Escape ordinary document and template text by default to keep XML and HTML well formed."
 core = false
 
 [[ability]]
@@ -318,25 +312,29 @@ core = false
 [[ability]]
 id = "read-docx"
 upstream = "Word 2007 loading, image options and variables"
-status = "planned"
+status = "diverged"
+reason = "Read text in Office Math paragraphs instead of dropping those runs."
 core = true
 
 [[ability]]
 id = "read-odt"
 upstream = "OpenDocument text loading"
-status = "planned"
+status = "diverged"
+reason = "Read text in tables and links and retain basic span styling."
 core = false
 
 [[ability]]
 id = "read-rtf"
 upstream = "RTF loading"
-status = "planned"
+status = "diverged"
+reason = "Read Unicode escapes and Windows code pages to preserve text."
 core = false
 
 [[ability]]
 id = "read-html"
 upstream = "Full HTML document loading"
-status = "planned"
+status = "diverged"
+reason = "Accept HTML5 input with omitted body tags, unclosed paragraphs and void elements."
 core = false
 
 [[ability]]
