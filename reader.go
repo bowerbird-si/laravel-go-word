@@ -84,6 +84,9 @@ func (l PackageLimits) ReadDOCX(data []byte) (*Document, error) {
 		return nil, e
 	}
 	d := new(Document)
+	if e = d.Settings.read(t.parts["word/settings.xml"]); e != nil {
+		return nil, e
+	}
 	for _, path := range []string{"docProps/core.xml", "docProps/app.xml"} {
 		if e = d.Properties.read(t.parts[path]); e != nil {
 			return nil, e

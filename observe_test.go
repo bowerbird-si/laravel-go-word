@@ -12,6 +12,8 @@ import (
 )
 
 type recipe struct {
+	Config       Settings
+	Editing      string
 	StoryVariant string
 	Info         Properties
 	Custom       [][]any
@@ -173,7 +175,7 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 	return out
 }
 func observe(v recipe) (map[string]any, error) {
-	d := &Document{Numbering: v.Numbering, Properties: v.Info}
+	d := &Document{Settings: v.Config, Editing: v.Editing, Numbering: v.Numbering, Properties: v.Info}
 	for _, c := range v.Custom {
 		value := c[1]
 		if n, ok := value.(float64); ok {
@@ -412,7 +414,11 @@ func observe(v recipe) (map[string]any, error) {
 		sections = append(sections, ps)
 	}
 	if len(v.Inspect) > 0 {
-		meta["inspect"] = map[string]any{"DocInfo.Title": d.Properties.Title, "DocInfo.Creator": d.Properties.Creator, "DocInfo.Subject": d.Properties.Subject}
+		var zoom any = 100
+		if v.Read == "Word2007" {
+			zoom = fmt.Sprint(d.Settings.Zoom)
+		}
+		meta["inspect"] = map[string]any{"Settings.Zoom": zoom, "DocInfo.Title": d.Properties.Title, "DocInfo.Creator": d.Properties.Creator, "DocInfo.Subject": d.Properties.Subject}
 	}
 	meta["read"] = sections
 	return meta, nil
@@ -437,7 +443,7 @@ func TestObserve(t *testing.T) {
 		out, e := observe(v)
 		if e != nil {
 			kind := "native"
-			if e.Error() == "word: invalid shading pattern" {
+			if e.Error() == "word: invalid zoom" || e.Error() == "word: invalid editing mode" || e.Error() == "word: invalid shading pattern" {
 				kind = "InvalidArgumentException"
 			}
 			if e.Error() == "word: invalid story type" || e.Error() == "word: no matching table row" {

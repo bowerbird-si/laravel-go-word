@@ -2,6 +2,7 @@ package word
 
 // Document owns PhpWord sections and named fonts. Its zero value is empty.
 type Document struct {
+	Settings   Settings
 	Properties Properties
 	Numbering  []Numbering
 	Editing    string // Advisory Word editing mode. No encryption.

@@ -235,16 +235,13 @@ func (d *Document) DOCX() ([]byte, error) {
 		return nil, err
 	}
 	rels.add(relsStart + relationship("styles", "styles", "styles.xml"))
-	if d.Editing != "" {
-		switch d.Editing {
-		case "none", "readOnly", "comments", "trackedChanges", "forms":
-		default:
-			return nil, errors.New("word: invalid editing mode")
-		}
-		rels.add(relationship("settings", "settings", "settings.xml"))
-		types.format(`<Override PartName="/word/settings.xml" ContentType="%ssettings+xml"/>`, contentType)
-		parts["word/settings.xml"] = []byte(fmt.Sprintf(`<w:settings xmlns:w="%s"><w:documentProtection w:edit="%s" w:enforcement="1"/></w:settings>`, wordNS, d.Editing))
+	rels.add(relationship("settings", "settings", "settings.xml"))
+	types.format(`<Override PartName="/word/settings.xml" ContentType="%ssettings+xml"/>`, contentType)
+	settings, err := d.Settings.xml(d.Editing)
+	if err != nil {
+		return nil, err
 	}
+	parts["word/settings.xml"] = settings
 	styles.add(stylesStart)
 	for _, f := range d.Fonts {
 		styles.add(`<w:style w:type="character" w:styleId="`)
