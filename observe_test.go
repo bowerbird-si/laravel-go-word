@@ -12,17 +12,18 @@ import (
 )
 
 type recipe struct {
-	Info      Properties
-	Custom    [][]any
-	Inspect   []string
-	Numbering []Numbering
-	Check     bool
-	Source    string
-	Extract   bool
-	Image     string
-	Sections  []struct {
-		Body, Header, Footer []recipePara
-		Page                 struct {
+	StoryVariant string
+	Info         Properties
+	Custom       [][]any
+	Inspect      []string
+	Numbering    []Numbering
+	Check        bool
+	Source       string
+	Extract      bool
+	Image        string
+	Sections     []struct {
+		Body, Header, Footer, FirstHeader, FirstFooter, EvenHeader, EvenFooter []recipePara
+		Page                                                                   struct {
 			PaperSize, Orientation                                                                                                                    string
 			MarginTop, MarginRight, MarginBottom, MarginLeft, HeaderHeight, FooterHeight, Gutter, ColsSpace, PageSizeW, PageSizeH, PageNumberingStart *uint32
 			VAlign, BreakType                                                                                                                         string
@@ -35,6 +36,7 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	Preserve             string
 	TableStyle           *TableFormat
 	RowStyles            []RowFormat
 	Box                  *TextBox
@@ -78,7 +80,7 @@ func boolean(v any) *bool {
 func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
-		p := &Paragraph{List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
+		p := &Paragraph{Preserve: v.Preserve, List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
 		if v.Box != nil {
 			p.TextBox = v.Box
 			p.TextBox.Content = paragraphsFrom(v.Children)
@@ -185,9 +187,18 @@ func observe(v recipe) (map[string]any, error) {
 	}
 	for _, sec := range v.Sections {
 		s := d.Section()
+		if v.StoryVariant != "" {
+			if err := s.SetStory(false, v.StoryVariant, nil); err != nil {
+				return nil, err
+			}
+		}
 		s.Paragraphs = paragraphsFrom(sec.Body)
 		s.Header = paragraphsFrom(sec.Header)
 		s.Footer = paragraphsFrom(sec.Footer)
+		s.FirstHeader = paragraphsFrom(sec.FirstHeader)
+		s.FirstFooter = paragraphsFrom(sec.FirstFooter)
+		s.EvenHeader = paragraphsFrom(sec.EvenHeader)
+		s.EvenFooter = paragraphsFrom(sec.EvenFooter)
 		q := sec.Page
 		if q.PaperSize != "" {
 			if e := s.Page.Paper(q.PaperSize); e != nil {
@@ -429,7 +440,7 @@ func TestObserve(t *testing.T) {
 			if e.Error() == "word: invalid shading pattern" {
 				kind = "InvalidArgumentException"
 			}
-			if e.Error() == "word: no matching table row" {
+			if e.Error() == "word: invalid story type" || e.Error() == "word: no matching table row" {
 				kind = "Exception"
 			}
 			if e.Error() == "word: unsupported Word expression" {

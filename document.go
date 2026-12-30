@@ -39,8 +39,9 @@ type Page struct {
 
 // Section contains a page layout and the three default stories.
 type Section struct {
-	Page                       Page
-	Paragraphs, Header, Footer []*Paragraph
+	FirstHeader, EvenHeader, FirstFooter, EvenFooter []*Paragraph
+	Page                                             Page
+	Paragraphs, Header, Footer                       []*Paragraph
 }
 
 // Section appends a portrait A4 section as in addSection. For example, d.Section().Text("Hi").
@@ -62,6 +63,8 @@ func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text,
 
 // Paragraph groups styled runs under an optional paragraph style.
 type Paragraph struct {
+	// Preserve embeds braced Word field instructions from trusted application text.
+	Preserve             string
 	TextBox              *TextBox
 	List                 *ListItem
 	Picture              *Picture

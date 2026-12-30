@@ -157,6 +157,10 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			m.err = errors.New("word: nil paragraph")
 			return
 		}
+		if p.Preserve != "" {
+			m.preserve(p.Preserve)
+			continue
+		}
 		if m.block(p) {
 			continue
 		}
@@ -257,6 +261,7 @@ func (d *Document) DOCX() ([]byte, error) {
 	parts["word/styles.xml"] = []byte(styles.String())
 	total := styles.Len()
 	body.pictures = &pictures{parts: parts, types: &types, total: &total}
+	storyCount := map[string]int{}
 	for i, s := range d.Sections {
 		if s == nil {
 			return nil, errors.New("word: nil section")
@@ -289,16 +294,17 @@ func (d *Document) DOCX() ([]byte, error) {
 		}
 		body.add("<w:sectPr>")
 		for _, story := range []struct {
-			kind, root string
-			ps         []*Paragraph
-		}{{"header", "hdr", s.Header}, {"footer", "ftr", s.Footer}} {
+			kind, root, variant string
+			ps                  []*Paragraph
+		}{{"header", "hdr", "first", s.FirstHeader}, {"header", "hdr", "even", s.EvenHeader}, {"header", "hdr", "default", s.Header}, {"footer", "ftr", "first", s.FirstFooter}, {"footer", "ftr", "even", s.EvenFooter}, {"footer", "ftr", "default", s.Footer}} {
 			if len(story.ps) == 0 {
 				continue
 			}
 			if len(parts) >= 4093 {
 				return nil, errors.New("word: too many stories")
 			}
-			id := fmt.Sprintf("%s%d", story.kind, i+1)
+			storyCount[story.kind]++
+			id := fmt.Sprintf("%s%d", story.kind, storyCount[story.kind])
 			name := id + ".xml"
 			var x, links markup
 			x.rels = &links
@@ -321,7 +327,7 @@ func (d *Document) DOCX() ([]byte, error) {
 			parts["word/"+name] = []byte(x.String())
 			rels.add(relationship(id, story.kind, name))
 			types.format(`<Override PartName="/word/%s" ContentType="%s%s+xml"/>`, name, contentType, story.kind)
-			body.format(`<w:%sReference w:type="default" r:id="%s"/>`, story.kind, id)
+			body.format(`<w:%sReference w:type="%s" r:id="%s"/>`, story.kind, story.variant, id)
 		}
 		p := s.Page
 		if p.Width == 0 || p.Height == 0 || p.Columns == 0 {
@@ -343,6 +349,9 @@ func (d *Document) DOCX() ([]byte, error) {
 		switch p.Vertical {
 		case "top", "center", "both", "bottom":
 			body.property("vAlign", p.Vertical)
+		}
+		if len(s.FirstHeader)+len(s.FirstFooter) > 0 {
+			body.add("<w:titlePg/>")
 		}
 		body.add("</w:sectPr>")
 		if i+1 < len(d.Sections) {
