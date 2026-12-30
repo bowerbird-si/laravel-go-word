@@ -23,3 +23,12 @@ func TestRichContent(t *testing.T) {
 		}
 	}
 }
+
+func TestListMarkers(t *testing.T) {
+	var d Document
+	d.Section().Text("Item").List = &ListItem{Preset: 9, Level: 1}
+	x, e := d.RTF()
+	if e != nil || !strings.Contains(x, `\listtable`) || !strings.Contains(x, `\listoverride\listid10\listoverridecount0\ls10`) || !strings.Contains(x, `\ls10\ilvl1 {Item}\par`) {
+		t.Fatal(e, x)
+	}
+}

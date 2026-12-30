@@ -9,6 +9,8 @@ import (
 )
 
 type richWriter struct {
+	numbers []Numbering
+	used    map[int]bool
 	markup
 	colors []string
 	fonts  []string
@@ -31,7 +33,7 @@ func (w *richWriter) index(table *[]string, v string) int {
 
 // RTF serializes the document as ASCII with signed UTF-16 escapes.
 func (d *Document) RTF() (string, error) {
-	w := richWriter{fonts: []string{"Arial"}, colors: []string{""}, reset: true}
+	w := richWriter{numbers: d.Numbering, used: map[int]bool{}, fonts: []string{"Arial"}, colors: []string{""}, reset: true}
 	// The document colour table is populated by standalone body text.
 	for _, s := range d.Sections {
 		if s == nil {
@@ -83,6 +85,7 @@ func (d *Document) RTF() (string, error) {
 	out.add(`}\deflang1036\fs20{\info{\title `)
 	out.rtfText(d.Properties.Title)
 	out.add("}}")
+	w.listTable(&out)
 	out.add(w.String())
 	out.add("}")
 	return out.String(), out.err
@@ -250,6 +253,9 @@ func (w *richWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 		case p.Picture != nil:
 			w.picture(p.Picture)
 		case p.Heading != nil || p.List != nil:
+			if p.List != nil {
+				w.listStart(p.List)
+			}
 			w.add("{")
 			for _, r := range p.Runs {
 				w.rtfText(r.Text)
@@ -302,5 +308,74 @@ func (w *richWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 			}
 		}
 		w.add(`\par`)
+		if p.List != nil {
+			w.add("}")
+		}
 	}
+}
+
+func (w *richWriter) listStart(item *ListItem) {
+	if item.Level > 8 || item.Preset < 0 || item.Preset > 9 {
+		w.err = errors.New("word: invalid list options")
+		return
+	}
+	id := item.Preset + 1
+	if item.Name != "" {
+		id = 0
+		for i, n := range w.numbers {
+			if n.Name == item.Name {
+				id = 11 + i
+				break
+			}
+		}
+		if id == 0 {
+			w.err = errors.New("word: missing numbering style")
+			return
+		}
+	}
+	w.used[id] = true
+	w.format(`{\ls%d\ilvl%d `, id, item.Level)
+}
+func (w *richWriter) listTable(out *markup) {
+	if len(w.used) == 0 {
+		return
+	}
+	out.add(`{\*\listtable`)
+	var overrides markup
+	overrides.add(`{\*\listoverridetable`)
+	for id := 1; id <= len(w.numbers)+10; id++ {
+		if !w.used[id] {
+			continue
+		}
+		var levels []Level
+		if id <= 10 {
+			levels = preset(id - 1).Levels
+		} else {
+			levels = w.numbers[id-11].Levels
+		}
+		out.format(`{\list\listtemplateid%d\listhybrid`, id)
+		for i := range 9 {
+			level := Level{Format: "bullet"}
+			if i < len(levels) {
+				level = levels[i]
+			}
+			code := map[string]int{"bullet": 23, "upperRoman": 1, "lowerRoman": 2, "upperLetter": 3, "lowerLetter": 4}[level.Format]
+			start := uint32(1)
+			if level.Start != nil {
+				start = *level.Start
+			}
+			out.format(`{\listlevel\levelnfc%d\leveljc0\levelfollow0\levelstartat%d`, code, start)
+			if code == 23 {
+				out.add(`{\leveltext\'01\u8226?;}{\levelnumbers;}`)
+			} else {
+				out.format(`{\leveltext\'02\'%02x.;}{\levelnumbers\'01;}`, i)
+			}
+			out.format(`\fi-360\li%d}`, 720*(i+1))
+		}
+		out.format(`\listid%d}`, id)
+		overrides.format(`{\listoverride\listid%d\listoverridecount0\ls%d}`, id, id)
+	}
+	out.add("}")
+	out.add(overrides.String())
+	out.add("}")
 }
