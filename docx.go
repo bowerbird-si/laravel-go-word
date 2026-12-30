@@ -19,6 +19,8 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
+	titles     map[uint8]string
+	rtl        bool
 	titleIndex int
 	lists      *numbering
 	pictures   *pictures
@@ -183,7 +185,9 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 		} else {
 			m.add("<w:p><w:pPr>")
 			m.property("pStyle", p.Style)
-			m.paragraphFormat(p.Format, p.List)
+			format := p.Format
+			format.Bidi = format.Bidi || m.rtl
+			m.paragraphFormat(format, p.List)
 			m.add("</w:pPr>")
 		}
 		if p.Picture != nil {
@@ -207,6 +211,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			}
 			m.add("<w:r>")
 			if r.Link == nil || r.Font != (Font{}) {
+				r.Font.RTL = r.Font.RTL || m.rtl
 				m.font(r.Font)
 			}
 			m.add(`<w:t xml:space="preserve">`)
@@ -231,6 +236,13 @@ func (d *Document) DOCX() ([]byte, error) {
 	parts := map[string][]byte{"_rels/.rels": []byte(relsStart + relationship("doc", "officeDocument", "word/document.xml") + "</Relationships>")}
 	var body, styles, types, rels markup
 	body.rels = &rels
+	body.titles = map[uint8]string{}
+	for _, v := range d.Styles {
+		if v.Heading != nil {
+			body.titles[*v.Heading] = v.Name
+		}
+	}
+	body.rtl = d.Defaults.RTL != nil && *d.Defaults.RTL
 	body.lists = &numbering{defs: append([]Numbering(nil), d.Numbering...)}
 	body.add(docStart)
 	types.add(typesStart)
@@ -245,7 +257,9 @@ func (d *Document) DOCX() ([]byte, error) {
 		return nil, err
 	}
 	parts["word/settings.xml"] = settings
-	styles.add(stylesStart)
+	if err := d.writeStyles(&styles); err != nil {
+		return nil, err
+	}
 	for _, f := range d.Fonts {
 		styles.add(`<w:style w:type="character" w:styleId="`)
 		styles.literal(f.Name)
@@ -308,6 +322,8 @@ func (d *Document) DOCX() ([]byte, error) {
 			name := id + ".xml"
 			var x, links markup
 			x.rels = &links
+			x.titles = body.titles
+			x.rtl = body.rtl
 			x.lists = body.lists
 			x.pictures = body.pictures
 			x.format(`<w:%s xmlns:w="%s">`, story.root, wordNS)

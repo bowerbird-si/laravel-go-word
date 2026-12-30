@@ -101,15 +101,23 @@ func (t *Template) SetUpdateFields(enabled bool) error {
 	relKey := dir + "_rels/" + leaf + ".rels"
 	field := fmt.Sprintf(`<w:updateFields xmlns:w="%s" w:val="%t"/>`, wordNS, enabled)
 	if b, ok := t.parts[key]; ok {
-		start, end := -1, -1
+		start, end, before, depth := -1, -1, -1, 0
 		e := walkXML(b, func(tok xml.Token, a, z int) error {
 			switch v := tok.(type) {
 			case xml.StartElement:
-				if v.Name == (xml.Name{Space: wordNS, Local: "updateFields"}) {
+				depth++
+				if depth == 2 && before < 0 {
+					switch v.Name.Local {
+					case "hdrShapeDefaults", "footnotePr", "endnotePr", "compat", "docVars", "rsids", "mathPr", "attachedSchema", "themeFontLang", "clrSchemeMapping", "doNotIncludeSubdocsInStats", "doNotAutoCompressPictures", "forceUpgrade", "captions", "readModeInkLockDown", "smartTagType", "schemaLibrary", "shapeDefaults", "doNotEmbedSmartTags", "decimalSymbol", "listSeparator":
+						before = a
+					}
+				}
+				if depth == 2 && v.Name == (xml.Name{Space: wordNS, Local: "updateFields"}) {
 					start = a
 				}
 			case xml.EndElement:
-				if v.Name == (xml.Name{Space: wordNS, Local: "updateFields"}) {
+				depth--
+				if depth == 1 && v.Name == (xml.Name{Space: wordNS, Local: "updateFields"}) {
 					end = z
 				}
 			}
@@ -121,6 +129,8 @@ func (t *Template) SetUpdateFields(enabled bool) error {
 		var out []byte
 		if start >= 0 {
 			out, e = apply(b, []patch{{start, end, field}})
+		} else if before >= 0 {
+			out, e = apply(b, []patch{{before, before, field}})
 		} else {
 			out, e = insertXML(b, field)
 		}

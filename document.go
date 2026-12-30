@@ -2,6 +2,9 @@ package word
 
 // Document owns PhpWord sections and named fonts. Its zero value is empty.
 type Document struct {
+	Defaults   Defaults
+	Normal     *ParagraphFormat
+	Styles     []Style
 	Settings   Settings
 	Properties Properties
 	Numbering  []Numbering
@@ -51,6 +54,11 @@ type Section struct {
 // Section appends a portrait A4 section as in addSection. For example, d.Section().Text("Hi").
 func (d *Document) Section() *Section {
 	s := &Section{Page: Page{Width: 11906, Height: 16838, Margins: [4]uint32{1440, 1440, 1440, 1440}, Columns: 1, Gap: 720, HeaderHeight: 720, FooterHeight: 720}}
+	if d.Defaults.Paper != "" {
+		if err := s.Page.Paper(d.Defaults.Paper); err != nil {
+			s.Page.Width = 0
+		}
+	}
 	d.Sections = append(d.Sections, s)
 	return s
 }

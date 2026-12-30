@@ -16,6 +16,9 @@ import (
 )
 
 type recipe struct {
+	Base         Defaults
+	Named        []Style
+	Normal       *ParagraphFormat
 	Helper       []any
 	Config       Settings
 	Editing      string
@@ -46,6 +49,7 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	Style                string
 	Bookmark             string
 	Instruction          *Instruction
 	Preserve             string
@@ -92,7 +96,7 @@ func boolean(v any) *bool {
 func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
-		p := &Paragraph{Bookmark: v.Bookmark, Instruction: v.Instruction, Preserve: v.Preserve, List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
+		p := &Paragraph{Style: v.Style, Bookmark: v.Bookmark, Instruction: v.Instruction, Preserve: v.Preserve, List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
 		if v.Box != nil {
 			p.TextBox = v.Box
 			p.TextBox.Content = paragraphsFrom(v.Children)
@@ -123,7 +127,7 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 			f, _ := r[1].(map[string]any)
 			if target, ok := f["target"].(string); ok {
 				p.Link(target, str(r[0]), f["internal"] == true)
-				p.Runs[len(p.Runs)-1].Font = Font{Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Colour: str(f["color"]), Name: str(f["name"]), Underline: str(f["underline"])}
+				p.Runs[len(p.Runs)-1].Font = Font{Style: str(f["style"]), Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Colour: str(f["color"]), Name: str(f["name"]), Underline: str(f["underline"])}
 				continue
 			}
 			if f["break"] == true {
@@ -149,7 +153,15 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 			} else if v, ok := f["bgColor"].(string); ok {
 				shade = &Shading{Fill: v}
 			}
-			p.Push(str(r[0]), Font{Shading: shade, Lang: str(f["lang"]), RTL: f["rtl"] == true, Hidden: f["hidden"] == true, NoProof: f["noProof"] == true,
+			text := str(r[0])
+			if f["preEscaped"] == true {
+				var err error
+				text, err = PreEscapedXML.decode(text)
+				if err != nil {
+					panic(err)
+				}
+			}
+			p.Push(text, Font{Style: str(f["style"]), Shading: shade, Lang: str(f["lang"]), RTL: f["rtl"] == true, Hidden: f["hidden"] == true, NoProof: f["noProof"] == true,
 				Scale: int16(numberArg(f["scale"], 0)), Spacing: int16(numberArg(f["spacing"], 0)), Position: int16(numberArg(f["position"], 0)), Kerning: int16(numberArg(f["kerning"], 0)),
 				Vertical: vertical, SmallCaps: small, AllCaps: all, Highlight: str(f["fgColor"]), DoubleStrike: f["doubleStrikethrough"] == true, Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Strike: boolean(f["strikethrough"]), Size: size, Name: str(f["name"]), Colour: str(f["color"]), Underline: str(f["underline"])})
 		}
@@ -229,7 +241,10 @@ func observe(v recipe) (map[string]any, error) {
 		}
 		return map[string]any{"helper": result}, nil
 	}
-	d := &Document{Settings: v.Config, Editing: v.Editing, Numbering: v.Numbering, Properties: v.Info}
+	d := &Document{Defaults: v.Base, Normal: v.Normal, Settings: v.Config, Editing: v.Editing, Numbering: v.Numbering, Properties: v.Info}
+	for _, v := range v.Named {
+		d.RegisterStyle(v)
+	}
 	for _, c := range v.Custom {
 		value := c[1]
 		if n, ok := value.(float64); ok {
@@ -361,6 +376,8 @@ func observe(v recipe) (map[string]any, error) {
 				e = t.CloneRow(key, numberArg(op[2], 1))
 			case "deleteRow":
 				e = t.DeleteRow(key)
+			case "setUpdateFields":
+				e = t.SetUpdateFields(op[1] == true)
 			case "setComplexValue":
 				e = t.SetRich(key, str(op[2]), Font{Bold: new(true)})
 			case "setComplexBlock":
