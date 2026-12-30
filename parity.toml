@@ -51,7 +51,8 @@ core = false
 [[ability]]
 id = "headers"
 upstream = "Default, first and even headers and footers"
-status = "planned"
+status = "covered"
+tests = ["stories_test.go::TestRunningContent"]
 core = true
 
 [[ability]]
@@ -111,7 +112,8 @@ core = false
 [[ability]]
 id = "lists"
 upstream = "Simple lists and mixed-content list items"
-status = "planned"
+status = "covered"
+tests = ["numbering_test.go::TestNumbering"]
 core = true
 
 [[ability]]
@@ -153,13 +155,15 @@ core = true
 [[ability]]
 id = "watermark"
 upstream = "Header watermark"
-status = "planned"
+status = "covered"
+tests = ["stories_test.go::TestRunningContent"]
 core = false
 
 [[ability]]
 id = "links"
 upstream = "External links, internal anchors and bookmarks"
-status = "planned"
+status = "covered"
+tests = ["link_test.go::TestLinks"]
 core = true
 
 [[ability]]
@@ -207,7 +211,8 @@ core = false
 [[ability]]
 id = "textbox"
 upstream = "Positioned text boxes, margins and children"
-status = "planned"
+status = "covered"
+tests = ["stories_test.go::TestRunningContent"]
 core = false
 
 [[ability]]
@@ -237,19 +242,22 @@ core = false
 [[ability]]
 id = "breaks"
 upstream = "Line and page breaks"
-status = "planned"
+status = "covered"
+tests = ["blocks_test.go::TestDocumentBlocks"]
 core = false
 
 [[ability]]
 id = "properties"
 upstream = "Standard and custom document metadata"
-status = "planned"
+status = "covered"
+tests = ["stories_test.go::TestRunningContent"]
 core = false
 
 [[ability]]
 id = "settings"
 upstream = "Proofing, zoom, hyphenation, layout, updates and compatibility"
-status = "planned"
+status = "covered"
+tests = ["stories_test.go::TestRunningContent"]
 core = false
 
 [[ability]]
@@ -390,13 +398,15 @@ core = true
 [[ability]]
 id = "complex"
 upstream = "Formatted inline and paragraph replacements"
-status = "planned"
+status = "covered"
+tests = ["complex_test.go::TestRich"]
 core = false
 
 [[ability]]
 id = "template-image"
 upstream = "Image substitutions, dimensions, ratio and lazy values"
-status = "planned"
+status = "covered"
+tests = ["media_test.go::TestPicture", "media_test.go::TestEmptyImageDimensions"]
 core = false
 
 [[ability]]
@@ -415,25 +425,29 @@ core = false
 [[ability]]
 id = "blocks"
 upstream = "Clone, index, populate, replace and delete blocks"
-status = "planned"
+status = "covered"
+tests = ["repeat_test.go::TestRepeat", "marker_test.go::TestLiteralBlock"]
 core = true
 
 [[ability]]
 id = "rows"
 upstream = "Clone, populate and delete table rows including vertical continuations"
-status = "planned"
+status = "covered"
+tests = ["table_test.go::TestRows", "table_test.go::TestFillRows", "stories_test.go::TestMergedRowDeletion"]
 core = true
 
 [[ability]]
 id = "template-file"
 upstream = "Load, inspect, update fields and save template package"
-status = "planned"
+status = "covered"
+tests = ["files_test.go::TestTemplateFiles", "complex_test.go::TestControl"]
 core = false
 
 [[ability]]
 id = "template-xml"
 upstream = "Replace XML ranges and apply caller-supplied stylesheet"
-status = "planned"
+status = "covered"
+tests = ["transform_test.go::TestFiniteAndTransform", "transform_test.go::TestReplaceXMLBlock"]
 core = false
 
 [[ability]]
@@ -457,12 +471,14 @@ reason = "Use signed UTF-16 units with fallback characters as required by RTF 1.
 [[ability]]
 id = "text-tools"
 upstream = "Unicode helpers, control escapes, decimal formatting and style keys"
-status = "planned"
+status = "covered"
+tests = ["stories_test.go::TestLegacyHelpers"]
 
 [[ability]]
 id = "legacy-drawing"
 upstream = "Legacy drawing measurements and RGB conversion"
-status = "planned"
+status = "covered"
+tests = ["stories_test.go::TestLegacyHelpers"]
 
 [[ability]]
 id = "page-integers"
