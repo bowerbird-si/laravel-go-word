@@ -10,9 +10,9 @@ import (
 
 type richWriter struct {
 	markup
-	colors   []string
-	fonts    []string
-	previous string
+	colors []string
+	fonts  []string
+	reset  bool
 }
 
 func (w *richWriter) index(table *[]string, v string) int {
@@ -31,7 +31,7 @@ func (w *richWriter) index(table *[]string, v string) int {
 
 // RTF serializes the document as ASCII with signed UTF-16 escapes.
 func (d *Document) RTF() (string, error) {
-	w := richWriter{fonts: []string{"Arial"}, colors: []string{""}, previous: "initial"}
+	w := richWriter{fonts: []string{"Arial"}, colors: []string{""}, reset: true}
 	// The document colour table is populated by standalone body text.
 	for _, s := range d.Sections {
 		if s == nil {
@@ -62,9 +62,7 @@ func (d *Document) RTF() (string, error) {
 				w.add("}")
 			}
 		}
-		if len(s.Header)+len(s.Footer) > 0 {
-			w.previous = "initial"
-		}
+
 		w.blocks(s.Paragraphs, false, 0)
 	}
 	if w.err != nil {
@@ -231,12 +229,14 @@ func (w *richWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 				}
 				w.add(`\row`)
 			}
-			w.previous = ""
+
 			w.add(`\pard`)
 			continue
 		case p.TextBox != nil:
 			w.add(`{\plain `)
+			old := w.reset
 			w.blocks(p.TextBox.Content, true, depth+1)
+			w.reset = old
 			w.add("}")
 			continue
 		case p.Bookmark != "":
@@ -245,7 +245,7 @@ func (w *richWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 			w.add(`\page`)
 			continue
 		case p.TextBreak:
-			w.previous = "initial"
+			w.reset = true
 			w.add(`\pard`)
 		case p.Picture != nil:
 			w.picture(p.Picture)
@@ -276,12 +276,18 @@ func (w *richWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 			w.rtfText(p.Instruction.Text)
 			w.add("}")
 		case len(p.Runs) == 1 && p.Runs[0].Link != nil:
+			if depth <= 1 {
+				w.reset = true
+			}
 			w.runs(p.Runs, depth)
 		default:
 			align := map[string]string{"start": "ql", "left": "ql", "end": "qr", "right": "qr", "center": "qc", "both": "qj"}[p.Format.Alignment]
-			if !cell && (w.previous != "" || align != "") {
+			if !cell && (w.reset || align != "") {
 				w.add(`\pard\nowidctlpar`)
-				w.previous = align
+
+			}
+			if depth <= 1 {
+				w.reset = align != "" || len(p.Runs) > 1 || !w.reset
 			}
 			if align != "" {
 				w.add("\\" + align)
