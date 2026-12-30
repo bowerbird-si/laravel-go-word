@@ -18,8 +18,11 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
-	depth   int
-	chartID int
+	rels     *markup
+	linkID   int
+	bookmark int
+	depth    int
+	chartID  int
 	strings.Builder
 	err error
 }
@@ -152,6 +155,9 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			m.err = errors.New("word: nil paragraph")
 			return
 		}
+		if m.block(p) {
+			continue
+		}
 		if p.Table != nil {
 			m.table(p.Table)
 			if m.err != nil {
@@ -175,11 +181,23 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			p.Chart.inline(m, m.chartID)
 		}
 		for _, r := range p.Runs {
+			if r.LineBreak {
+				m.add("<w:r><w:br/></w:r>")
+				continue
+			}
+			if r.Link != nil {
+				m.hyperlink(*r.Link)
+			}
 			m.add("<w:r>")
-			m.font(r.Font)
+			if r.Link == nil || r.Font != (Font{}) {
+				m.font(r.Font)
+			}
 			m.add(`<w:t xml:space="preserve">`)
 			m.literal(r.Text)
 			m.add("</w:t></w:r>")
+			if r.Link != nil {
+				m.add("</w:hyperlink>")
+			}
 			if m.err != nil {
 				return
 			}
@@ -195,6 +213,7 @@ func relationship(id, kind, target string) string {
 func (d *Document) DOCX() ([]byte, error) {
 	parts := map[string][]byte{"_rels/.rels": []byte(relsStart + relationship("doc", "officeDocument", "word/document.xml") + "</Relationships>")}
 	var body, styles, types, rels markup
+	body.rels = &rels
 	body.add(docStart)
 	types.add(typesStart)
 	rels.add(relsStart + relationship("styles", "styles", "styles.xml"))
@@ -266,12 +285,17 @@ func (d *Document) DOCX() ([]byte, error) {
 			}
 			id := fmt.Sprintf("%s%d", story.kind, i+1)
 			name := id + ".xml"
-			var x markup
+			var x, links markup
+			x.rels = &links
 			x.format(`<w:%s xmlns:w="%s">`, story.root, wordNS)
 			x.paragraphs(story.ps)
 			x.format("</w:%s>", story.root)
 			if x.err != nil {
 				return nil, x.err
+			}
+			if links.Len() > 0 {
+				parts["word/_rels/"+name+".rels"] = []byte(relsStart + links.String() + "</Relationships>")
+				total += links.Len()
 			}
 			total += x.Len()
 			if total > maxOutput {

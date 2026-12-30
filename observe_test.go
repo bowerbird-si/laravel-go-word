@@ -28,8 +28,11 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
-	Format ParagraphFormat
-	Rows   [][]struct {
+	Heading              *uint8
+	Field                Field
+	PageBreak, TextBreak bool
+	Format               ParagraphFormat
+	Rows                 [][]struct {
 		Width   uint32
 		Span    uint16
 		Merge   string
@@ -59,7 +62,7 @@ func boolean(v any) *bool {
 func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
-		p := &Paragraph{Format: v.Format}
+		p := &Paragraph{Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
 		if v.Rows != nil {
 			p.Table = &Table{Border: v.Border}
 			for _, row := range v.Rows {
@@ -72,6 +75,14 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 		}
 		for _, r := range v.Runs {
 			f, _ := r[1].(map[string]any)
+			if target, ok := f["target"].(string); ok {
+				p.Link(target, str(r[0]), f["internal"] == true)
+				continue
+			}
+			if f["break"] == true {
+				p.LineBreak()
+				continue
+			}
 			size, _ := f["size"].(float64)
 			vertical := ""
 			if f["superScript"] == true {

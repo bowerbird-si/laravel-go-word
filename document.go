@@ -60,24 +60,29 @@ func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text,
 
 // Paragraph groups styled runs under an optional paragraph style.
 type Paragraph struct {
-	Format  ParagraphFormat
-	Table   *Table
-	Formula []Atom
-	Chart   *Chart
-	Style   string
-	Runs    []Run
+	Heading              *uint8
+	Field                Field
+	PageBreak, TextBreak bool
+	Format               ParagraphFormat
+	Table                *Table
+	Formula              []Atom
+	Chart                *Chart
+	Style                string
+	Runs                 []Run
 }
 
 // Push appends inline text, for example p.Push("Hi", Font{Bold:new(true)}).
 func (p *Paragraph) Push(text string, font Font) *Paragraph {
-	p.Runs = append(p.Runs, Run{text, font})
+	p.Runs = append(p.Runs, Run{Text: text, Font: font})
 	return p
 }
 
 // Run holds literal Unicode text and its formatting.
 type Run struct {
-	Text string
-	Font Font
+	Link      *Link
+	LineBreak bool
+	Text      string
+	Font      Font
 }
 
 // Font applies character properties. Nil switches inherit the enclosing style.

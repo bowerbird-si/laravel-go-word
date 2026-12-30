@@ -144,8 +144,20 @@ func (d *Document) HTML() (string, error) {
 			if len(p.Style) == 8 && strings.HasPrefix(p.Style, "Heading") && p.Style[7] >= '1' && p.Style[7] <= '6' {
 				tag = "h" + p.Style[7:]
 			}
+			if p.Heading != nil && *p.Heading > 0 && *p.Heading <= 6 {
+				tag = fmt.Sprintf("h%d", *p.Heading)
+			}
 			m.add("<" + tag + ">")
 			for _, r := range p.Runs {
+				if r.Link != nil {
+					dest, e := r.Link.destination()
+					if e != nil {
+						return "", e
+					}
+					m.add(`<a href="`)
+					m.literal(dest)
+					m.add(`">`)
+				}
 				f := r.Font
 				var css []string
 				if f.Bold != nil && *f.Bold {
@@ -182,6 +194,9 @@ func (d *Document) HTML() (string, error) {
 				}
 				if len(css) > 0 {
 					m.add("</span>")
+				}
+				if r.Link != nil {
+					m.add("</a>")
 				}
 			}
 			m.add("</" + tag + ">")
