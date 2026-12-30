@@ -16,6 +16,7 @@ import (
 )
 
 type recipe struct {
+	Note         *NoteNumbering
 	Base         Defaults
 	Named        []Style
 	Normal       *ParagraphFormat
@@ -131,6 +132,27 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 		p.Ruby = v.Ruby
 		for _, r := range v.Runs {
 			f, _ := r[1].(map[string]any)
+			if key := str(f["annotation"]); key != "" {
+				data, err := json.Marshal(f["content"])
+				if err != nil {
+					panic(err)
+				}
+				var raw []recipePara
+				if err = json.Unmarshal(data, &raw); err != nil {
+					panic(err)
+				}
+				var runs []Run
+				for _, p := range paragraphsFrom(raw) {
+					runs = append(runs, p.Runs...)
+				}
+				if key == "CommentRange" {
+					i := int(numberArg(f["index"], 0))
+					p.Runs[i].Comment = &Comment{Author: "Editor", Initials: "E", Span: int(numberArg(f["span"], 1)), Runs: runs}
+				} else {
+					p.Runs = append(p.Runs, Run{Note: &Note{Endnote: key == "Endnote", Runs: runs}})
+				}
+				continue
+			}
 			if target, ok := f["target"].(string); ok {
 				p.Link(target, str(r[0]), f["internal"] == true)
 				p.Runs[len(p.Runs)-1].Font = Font{Style: str(f["style"]), Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Colour: str(f["color"]), Name: str(f["name"]), Underline: str(f["underline"])}
@@ -274,6 +296,7 @@ func observe(v recipe) (map[string]any, error) {
 				return nil, err
 			}
 		}
+		s.NoteNumbering = v.Note
 		s.Paragraphs = paragraphsFrom(sec.Body)
 		s.Header = paragraphsFrom(sec.Header)
 		s.Footer = paragraphsFrom(sec.Footer)

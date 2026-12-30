@@ -19,17 +19,18 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
-	markID     int
-	titles     map[uint8]string
-	rtl        bool
-	titleIndex int
-	lists      *numbering
-	pictures   *pictures
-	rels       *markup
-	linkID     int
-	bookmark   int
-	depth      int
-	chartID    int
+	annotations *annotations
+	markID      int
+	titles      map[uint8]string
+	rtl         bool
+	titleIndex  int
+	lists       *numbering
+	pictures    *pictures
+	rels        *markup
+	linkID      int
+	bookmark    int
+	depth       int
+	chartID     int
 	strings.Builder
 	err error
 }
@@ -212,40 +213,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			m.chartID++
 			p.Chart.inline(m, m.chartID)
 		}
-		for _, r := range p.Runs {
-			if r.LineBreak {
-				m.add("<w:r><w:br/></w:r>")
-				continue
-			}
-			rev := ""
-			if r.Revision != nil {
-				rev = m.beginRevision(r.Revision)
-			}
-			if r.Link != nil {
-				m.hyperlink(*r.Link)
-			}
-			m.add("<w:r>")
-			if r.Link == nil || r.Font != (Font{}) {
-				r.Font.RTL = r.Font.RTL || m.rtl
-				m.font(r.Font)
-			}
-			tag := "t"
-			if rev == "del" {
-				tag = "delText"
-			}
-			m.add(`<w:` + tag + ` xml:space="preserve">`)
-			m.literal(r.Text)
-			m.add("</w:" + tag + "></w:r>")
-			if r.Link != nil {
-				m.add("</w:hyperlink>")
-			}
-			if rev != "" {
-				m.add("</w:" + rev + ">")
-			}
-			if m.err != nil {
-				return
-			}
-		}
+		m.runs(p.Runs)
 		m.add("</w:p>")
 	}
 }
@@ -257,6 +225,7 @@ func relationship(id, kind, target string) string {
 func (d *Document) DOCX() ([]byte, error) {
 	parts := map[string][]byte{"_rels/.rels": []byte(relsStart + relationship("doc", "officeDocument", "word/document.xml") + "</Relationships>")}
 	var body, styles, types, rels markup
+	body.annotations = &annotations{}
 	body.rels = &rels
 	body.titles = map[uint8]string{}
 	for _, v := range d.Styles {
@@ -367,6 +336,7 @@ func (d *Document) DOCX() ([]byte, error) {
 			types.format(`<Override PartName="/word/%s" ContentType="%s%s+xml"/>`, name, contentType, story.kind)
 			body.format(`<w:%sReference w:type="%s" r:id="%s"/>`, story.kind, story.variant, id)
 		}
+		body.noteNumbering(s.NoteNumbering)
 		p := s.Page
 		if p.Width == 0 || p.Height == 0 || p.Columns == 0 {
 			return nil, errors.New("word: invalid page layout")
@@ -410,6 +380,9 @@ func (d *Document) DOCX() ([]byte, error) {
 		rels.add(relationship("numbering", "numbering", "numbering.xml"))
 		types.format(`<Override PartName="/word/numbering.xml" ContentType="%snumbering+xml"/>`, contentType)
 	}
+	if e := body.annotations.write(parts, &rels, &types); e != nil {
+		return nil, e
+	}
 	types.add("</Types>")
 	rels.add("</Relationships>")
 	for name, m := range map[string]*markup{"word/document.xml": &body, "[Content_Types].xml": &types, "word/_rels/document.xml.rels": &rels} {
@@ -449,4 +422,39 @@ func pack(parts map[string][]byte) ([]byte, error) {
 		return nil, ErrLimit
 	}
 	return buf.Bytes(), nil
+}
+
+func (m *markup) run(r Run) {
+	if r.LineBreak {
+		m.add("<w:r><w:br/></w:r>")
+		return
+	}
+	rev := ""
+	if r.Revision != nil {
+		rev = m.beginRevision(r.Revision)
+	}
+	if r.Link != nil {
+		m.hyperlink(*r.Link)
+	}
+	m.add("<w:r>")
+	if r.Link == nil || r.Font != (Font{}) {
+		r.Font.RTL = r.Font.RTL || m.rtl
+		m.font(r.Font)
+	}
+	tag := "t"
+	if rev == "del" {
+		tag = "delText"
+	}
+	m.add(`<w:` + tag + ` xml:space="preserve">`)
+	m.literal(r.Text)
+	m.add("</w:" + tag + "></w:r>")
+	if r.Link != nil {
+		m.add("</w:hyperlink>")
+	}
+	if rev != "" {
+		m.add("</w:" + rev + ">")
+	}
+	if m.err != nil {
+		return
+	}
 }

@@ -46,6 +46,7 @@ type Page struct {
 
 // Section contains a page layout and the three default stories.
 type Section struct {
+	NoteNumbering                                    *NoteNumbering
 	FirstHeader, EvenHeader, FirstFooter, EvenFooter []*Paragraph
 	Page                                             Page
 	Paragraphs, Header, Footer                       []*Paragraph
@@ -104,6 +105,8 @@ func (p *Paragraph) Push(text string, font Font) *Paragraph {
 
 // Run holds literal Unicode text and its formatting.
 type Run struct {
+	Note      *Note
+	Comment   *Comment
 	Revision  *Revision
 	Link      *Link
 	LineBreak bool
