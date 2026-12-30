@@ -16,23 +16,25 @@ import (
 )
 
 type recipe struct {
-	Note         *NoteNumbering
-	Base         Defaults
-	Named        []Style
-	Normal       *ParagraphFormat
-	Helper       []any
-	Config       Settings
-	Editing      string
-	StoryVariant string
-	Info         Properties
-	Custom       [][]any
-	Inspect      []string
-	Numbering    []Numbering
-	Check        bool
-	Source       string
-	Extract      bool
-	Image        string
-	Sections     []struct {
+	Writer         Writer
+	MissingPicture bool
+	Note           *NoteNumbering
+	Base           Defaults
+	Named          []Style
+	Normal         *ParagraphFormat
+	Helper         []any
+	Config         Settings
+	Editing        string
+	StoryVariant   string
+	Info           Properties
+	Custom         [][]any
+	Inspect        []string
+	Numbering      []Numbering
+	Check          bool
+	Source         string
+	Extract        bool
+	Image          string
+	Sections       []struct {
 		Body, Header, Footer, FirstHeader, FirstFooter, EvenHeader, EvenFooter []recipePara
 		Page                                                                   struct {
 			BorderColor                                                                                                                               string
@@ -256,6 +258,11 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 	return out
 }
 func observe(v recipe) (map[string]any, error) {
+	if v.MissingPicture {
+		if _, e := NewPicture(nil, Frame{}); e != nil {
+			return map[string]any{"error": "InvalidImageException"}, nil
+		}
+	}
 	if len(v.Helper) > 0 {
 		method := str(v.Helper[1])
 		args, _ := v.Helper[2].([]any)
@@ -491,20 +498,12 @@ func observe(v recipe) (map[string]any, error) {
 			return nil, e
 		}
 	default:
-		switch v.Format {
-		case "ODText":
-			data, e = d.ODT()
-		case "HTML", "RTF":
-			var text string
-			if v.Format == "HTML" {
-				text, e = d.HTML()
-			} else {
-				text, e = d.RTF()
-			}
-			data = []byte(text)
-		default:
-			data, e = d.DOCX()
-		}
+		var b bytes.Buffer
+		writer := v.Writer
+		writer.Format = Format(v.Format)
+		e = writer.Write(&b, d)
+		data = b.Bytes()
+
 	}
 	if e != nil {
 		return nil, e
@@ -516,22 +515,9 @@ func observe(v recipe) (map[string]any, error) {
 	if v.Read == "" {
 		return meta, os.WriteFile(v.Out, data, 0600)
 	}
-	switch v.Read {
-	case "MsDoc":
-		d, e = ReadDOC(data)
-	case "Word2007":
-		d, e = ReadDOCX(data)
-	case "HTML":
-		d, e = ReadHTML(string(data))
-	case "RTF":
-		d, e = ReadRTF(data)
-	case "ODText":
-		d, e = ReadODT(data)
-	default:
-		return nil, errors.New("reader")
-	}
+	d, e = Format(v.Read).Read(bytes.NewReader(data))
 	if e != nil {
-		return nil, e
+		return map[string]any{"error": "Exception"}, nil
 	}
 	var sections []any
 	for _, s := range d.Sections {
@@ -582,6 +568,9 @@ func TestObserve(t *testing.T) {
 		out, e := observe(v)
 		if e != nil {
 			kind := "native"
+			if errors.Is(e, ErrFormat) {
+				kind = "Exception"
+			}
 			if e.Error() == "word: invalid shape" {
 				kind = "InvalidArgumentException"
 			}
