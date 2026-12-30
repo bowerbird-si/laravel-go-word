@@ -76,7 +76,13 @@ func (w *odWriter) picture(p *Picture) {
 		w.styles.format(`<style:style style:name="IM%d" style:family="paragraph"/><style:style style:name="fr%d" style:family="graphic"/>`, id, id)
 	}
 	width, height := p.Dimensions()
-	w.body.format(`<text:p text:style-name="IM%d"><draw:frame draw:style-name="fr%d" draw:z-index="%d" svg:height="%.14gcm" svg:width="%.14gcm" text:anchor-type="as-char"><draw:image xlink:href="Pictures/section_image%d.%s" xlink:actuate="onLoad" xlink:show="embed" xlink:type="simple"/></draw:frame></text:p>`, id, id, id, height*2.54/96, width*2.54/96, id, p.kind)
+	w.body.format(`<text:p text:style-name="IM%d"><draw:frame draw:style-name="fr%d" draw:z-index="%d" svg:height="%.14gcm" svg:width="%.14gcm" text:anchor-type="as-char"><draw:image xlink:href="Pictures/section_image%d.%s" xlink:actuate="onLoad" xlink:show="embed" xlink:type="simple"/>`, id, id, id, height*2.54/96, width*2.54/96, id, p.kind)
+	if p.Alt != "" {
+		w.body.add("<svg:desc>")
+		w.body.literal(p.Alt)
+		w.body.add("</svg:desc>")
+	}
+	w.body.add("</draw:frame></text:p>")
 }
 func (w *odWriter) runs(runs []Run, cell bool, depth int) {
 	x := &w.body

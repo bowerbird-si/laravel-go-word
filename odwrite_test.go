@@ -1,6 +1,7 @@
 package word
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -26,5 +27,31 @@ func TestODTContent(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatal(want)
 		}
+	}
+}
+
+func TestPictureDescription(t *testing.T) {
+	raw, e := os.ReadFile("conformance/assets/tile.png")
+	if e != nil {
+		t.Fatal(e)
+	}
+	pic, e := NewPicture(raw, Frame{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	pic.Alt = "Blue & <green>"
+	var d Document
+	d.Section().Paragraph().Picture = pic
+	data, e := d.ODT()
+	if e != nil {
+		t.Fatal(e)
+	}
+	doc, e := ReadODT(data)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := doc.Sections[0].Paragraphs[0]
+	if p.Picture == nil || p.Picture.Alt != pic.Alt || len(p.Runs) != 0 {
+		t.Fatal("description lost or duplicated")
 	}
 }

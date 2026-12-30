@@ -237,9 +237,23 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 			}
 		}
 	}
+	var alt strings.Builder
 	for _, c := range n.children {
+		if n.Name.Space == odDraw && n.Name.Local == "frame" && c.Name.Space == "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" && c.Name.Local == "desc" {
+			for _, v := range c.children {
+				alt.Write(v.text)
+			}
+			continue
+		}
 		if e := r.inline(c, p, f, l); e != nil {
 			return e
+		}
+	}
+	if alt.Len() != 0 {
+		if p.Picture != nil {
+			p.Picture.Alt = alt.String()
+		} else {
+			return push(alt.String())
 		}
 	}
 	return nil
