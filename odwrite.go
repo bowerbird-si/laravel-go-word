@@ -200,6 +200,9 @@ func (w *odWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 				for _, c := range row {
 					x.add(`<table:table-cell office:value-type="string">`)
 					w.blocks(c.Content, true, depth+1)
+					if n := len(c.Content); n > 0 && c.Content[n-1] != nil && c.Content[n-1].Table != nil {
+						x.add(`<text:p text:style-name="Standard"/>`)
+					}
 					x.add("</table:table-cell>")
 				}
 				x.add("</table:table-row>")
@@ -255,7 +258,7 @@ func (w *odWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 			}
 			x.format(`<text:h text:outline-level="%d" text:style-name="%s%d"><text:span text:style-name="%s">`, n, style, n, name)
 			for _, r := range p.Runs {
-				x.literal(r.Text)
+				odLiteral(x, r.Text)
 			}
 			x.add("</text:span></text:h>")
 			continue
@@ -310,9 +313,8 @@ func (w *odWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 		if rich {
 			for _, r := range p.Runs {
 				if !r.LineBreak {
-					w.para++
-					if cell {
-						w.index++
+					if !cell {
+						w.para++
 					}
 				}
 			}
