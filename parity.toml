@@ -21,31 +21,36 @@ verified = 2026-12-30
 [[ability]]
 id = "document"
 upstream = "Create, inspect, reorder and save sections"
-status = "planned"
+status = "covered"
+tests = ["document_test.go::TestParagraphs"]
 core = true
 
 [[ability]]
 id = "collections"
 upstream = "Index, replace, count and remove elements and document collections"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = false
 
 [[ability]]
 id = "media"
 upstream = "Register, reuse and enumerate part-local media"
-status = "planned"
+status = "covered"
+tests = ["picture_test.go::TestPictureStories"]
 core = false
 
 [[ability]]
 id = "page"
 upstream = "Paper, orientation, dimensions, margins and borders"
-status = "planned"
+status = "covered"
+tests = ["page_test.go::TestPaper"]
 core = true
 
 [[ability]]
 id = "columns"
 upstream = "Section breaks, columns, vertical alignment, line and page numbering"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = false
 
 [[ability]]
@@ -58,55 +63,64 @@ core = true
 [[ability]]
 id = "text"
 upstream = "Paragraphs, spaces, tabs, multiple styled text runs"
-status = "planned"
+status = "covered"
+tests = ["document_test.go::TestParagraphs"]
 core = true
 
 [[ability]]
 id = "font"
 upstream = "Typeface, script, size, colour, emphasis and decoration"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = true
 
 [[ability]]
 id = "typography"
 upstream = "Character scale, position, spacing, kerning, visibility and proofing"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = false
 
 [[ability]]
 id = "paragraph"
 upstream = "Alignment, indentation, spacing, tabs and pagination"
-status = "planned"
+status = "covered"
+tests = ["paragraph_test.go::TestParagraphFormat"]
 core = true
 
 [[ability]]
 id = "language"
 upstream = "Language, bidirectional paragraphs and RTL runs"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = false
 
 [[ability]]
 id = "styles"
 upstream = "Named paragraph, character, hyperlink and default styles"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = true
 
 [[ability]]
 id = "defaults"
 upstream = "Config, default fonts, paper, direction and units"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = false
 
 [[ability]]
 id = "titles"
 upstream = "Title and heading styles, levels and anchors"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = true
 
 [[ability]]
 id = "toc"
 upstream = "Table of contents, level range, leaders and indent"
-status = "planned"
+status = "covered"
+tests = ["toc_test.go::TestContents"]
 core = false
 
 [[ability]]
@@ -119,37 +133,43 @@ core = true
 [[ability]]
 id = "numbering"
 upstream = "Named numbering schemes and multilevel definitions"
-status = "planned"
+status = "covered"
+tests = ["numbering_test.go::TestNumbering"]
 core = false
 
 [[ability]]
 id = "tables"
 upstream = "Tables, rows, cells, widths and layout. PHP accepts columnWidths without using it. Set widths on cells."
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = true
 
 [[ability]]
 id = "table-style"
 upstream = "Named table and first-row styles, positioning, cell margins and spacing"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = false
 
 [[ability]]
 id = "borders"
 upstream = "Edge overrides, fills and shading"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = false
 
 [[ability]]
 id = "merge"
 upstream = "Horizontal spans, vertical merges and nested tables"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = false
 
 [[ability]]
 id = "images"
 upstream = "Image files and bytes, dimension inference, placement and wrapping"
-status = "planned"
+status = "covered"
+tests = ["picture_test.go::TestPictureStories"]
 core = true
 
 [[ability]]
@@ -169,43 +189,50 @@ core = true
 [[ability]]
 id = "notes"
 upstream = "Footnotes, endnotes and section numbering"
-status = "planned"
+status = "covered"
+tests = ["notes_test.go::TestAnnotations"]
 core = false
 
 [[ability]]
 id = "comments"
 upstream = "Comment text, metadata and ranges"
-status = "planned"
+status = "covered"
+tests = ["notes_test.go::TestAnnotations"]
 core = false
 
 [[ability]]
 id = "revisions"
 upstream = "Insertions, deletions and revision visibility"
-status = "planned"
+status = "covered"
+tests = ["controls_test.go::TestControls"]
 core = false
 
 [[ability]]
 id = "fields"
 upstream = "Preserved field text and typed field instructions, switches and results"
-status = "planned"
+status = "covered"
+tests = ["layout_test.go::TestLayout"]
 core = true
 
 [[ability]]
 id = "forms"
 upstream = "Check boxes and legacy text, check box and choice controls"
-status = "planned"
+status = "covered"
+tests = ["controls_test.go::TestControls"]
 core = false
 
 [[ability]]
 id = "controls"
 upstream = "Structured text, combo, list and date controls"
-status = "planned"
+status = "covered"
+tests = ["controls_test.go::TestControls"]
 core = false
 
 [[ability]]
 id = "drawing"
 upstream = "Lines, shapes, outline, fill, extrusion and shadow"
-status = "planned"
+status = "covered"
+tests = ["drawing_test.go::TestDrawing"]
 core = false
 
 [[ability]]
@@ -224,19 +251,22 @@ core = false
 [[ability]]
 id = "math"
 upstream = "Office Math and MathML expressions"
-status = "planned"
+status = "covered"
+tests = ["math_test.go::TestFraction", "math_test.go::TestFormulaObject"]
 core = false
 
 [[ability]]
 id = "objects"
 upstream = "Embedded office files"
-status = "planned"
+status = "covered"
+tests = ["drawing_test.go::TestDrawing"]
 core = false
 
 [[ability]]
 id = "ruby"
 upstream = "Phonetic text and alignment"
-status = "planned"
+status = "covered"
+tests = ["controls_test.go::TestControls"]
 core = false
 
 [[ability]]
@@ -290,13 +320,15 @@ core = false
 [[ability]]
 id = "factory"
 upstream = "Reader and writer selection, file, stream and cache options"
-status = "planned"
+status = "covered"
+tests = ["factory_test.go::TestWriter"]
 core = false
 
 [[ability]]
 id = "docx"
 upstream = "WordprocessingML, package parts, content types and relationships"
-status = "planned"
+status = "covered"
+tests = ["docx_test.go::TestDocx"]
 core = true
 
 [[ability]]
@@ -348,7 +380,8 @@ core = false
 [[ability]]
 id = "read-doc"
 upstream = "Binary Word 97 loading"
-status = "planned"
+status = "covered"
+tests = ["legacy_test.go::TestLegacy"]
 core = false
 
 [[ability]]
