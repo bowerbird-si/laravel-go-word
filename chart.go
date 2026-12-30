@@ -1,0 +1,138 @@
+package word
+
+import (
+	"errors"
+	"math"
+	"strconv"
+	"strings"
+)
+
+// Series is a named chart data set in display order.
+type Series struct {
+	Name       string
+	Categories []string
+	Values     []float64
+}
+
+// Chart describes an inline chart. For example, Chart{Kind:"bar",Series:data}.
+type Chart struct {
+	Kind, Title, Legend string
+	Series              []Series
+	Width, Height       uint32
+}
+
+const chartNS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+const drawingNS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+const chartType = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
+
+func (c *Chart) xml() ([]byte, error) {
+	var m markup
+	m.format(`<c:chartSpace xmlns:c="%s" xmlns:a="%s"><c:chart>`, chartNS, drawingNS)
+	if c.Title != "" {
+		m.add("<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>")
+		m.literal(c.Title)
+		m.add("</a:t></a:r></a:p></c:rich></c:tx></c:title>")
+	}
+	kind := c.Kind
+	group := "clustered"
+	if strings.HasPrefix(kind, "percent_stacked_") {
+		group = "percentStacked"
+		kind = kind[16:]
+	} else if strings.HasPrefix(kind, "stacked_") {
+		group = "stacked"
+		kind = kind[8:]
+	}
+	extra := ""
+	switch kind {
+	case "bar", "column":
+		dir := "bar"
+		if kind == "column" {
+			dir = "col"
+		}
+		extra = `<c:barDir val="` + dir + `"/><c:grouping val="` + group + `"/>`
+		kind = "bar"
+	case "scatter":
+		extra = `<c:scatterStyle val="marker"/>`
+	case "radar":
+		extra = `<c:radarStyle val="standard"/>`
+	case "line", "area":
+		extra = `<c:grouping val="standard"/>`
+	case "doughnut":
+	default:
+		kind = "pie"
+	}
+	axes := kind != "pie" && kind != "doughnut"
+	m.add("<c:plotArea><c:layout/><c:" + kind + "Chart>" + extra)
+	if len(c.Series) == 0 {
+		return nil, errors.New("word: missing chart series")
+	}
+	for i, s := range c.Series {
+		m.format(`<c:ser><c:idx val="%d"/><c:order val="%d"/>`, i, i)
+		if s.Name != "" {
+			m.add("<c:tx><c:v>")
+			m.literal(s.Name)
+			m.add("</c:v></c:tx>")
+		}
+		x, y, lit := "cat", "val", "strLit"
+		if kind == "scatter" {
+			x, y, lit = "xVal", "yVal", "numLit"
+		}
+		m.format(`<c:%s><c:%s><c:ptCount val="%d"/>`, x, lit, len(s.Categories))
+		for j, v := range s.Categories {
+			if kind == "scatter" {
+				n, e := strconv.ParseFloat(v, 64)
+				if e != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+					return nil, errors.New("word: scatter requires numeric categories")
+				}
+				v = strconv.FormatFloat(n, 'g', -1, 64)
+			}
+			m.format(`<c:pt idx="%d"><c:v>`, j)
+			m.literal(v)
+			m.add("</c:v></c:pt>")
+		}
+		m.format(`</c:%s></c:%s><c:%s><c:numLit><c:ptCount val="%d"/>`, lit, x, y, len(s.Values))
+		for j, v := range s.Values {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return nil, errors.New("word: invalid chart value")
+			}
+			m.format(`<c:pt idx="%d"><c:v>%g</c:v></c:pt>`, j, v)
+		}
+		m.add("</c:numLit></c:" + y + "></c:ser>")
+	}
+	if kind == "doughnut" {
+		m.add(`<c:holeSize val="75"/>`)
+	}
+	if axes {
+		m.add(`<c:axId val="1"/><c:axId val="2"/>`)
+	}
+	m.add("</c:" + kind + "Chart>")
+	if axes {
+		for i, pos := range []string{"b", "l"} {
+			tag := "valAx"
+			if i == 0 && kind != "scatter" {
+				tag = "catAx"
+			}
+			m.format(`<c:%s><c:axId val="%d"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="%s"/><c:crossAx val="%d"/></c:%s>`, tag, i+1, pos, 2-i, tag)
+		}
+	}
+	m.add("</c:plotArea>")
+	switch c.Legend {
+	case "b", "r", "t", "l", "tr":
+		m.format(`<c:legend><c:legendPos val="%s"/></c:legend>`, c.Legend)
+	}
+	m.add("</c:chart></c:chartSpace>")
+	if m.err != nil {
+		return nil, m.err
+	}
+	return []byte(m.String()), nil
+}
+func (c *Chart) inline(m *markup, id int) {
+	w, h := c.Width, c.Height
+	if w == 0 {
+		w = 1000000
+	}
+	if h == 0 {
+		h = 1000000
+	}
+	m.format(`<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="%s" xmlns:c="%s"><wp:extent cx="%d" cy="%d"/><wp:docPr id="%d" name="Chart %d"/><a:graphic><a:graphicData uri="%s"><c:chart r:id="chart%d"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`, drawingNS, chartNS, w, h, id, id, chartNS, id)
+}

@@ -18,6 +18,7 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: output exceeds 128 MiB")
 
 type markup struct {
+	chartID int
 	strings.Builder
 	err error
 }
@@ -129,6 +130,10 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 		m.add("<w:p><w:pPr>")
 		m.property("pStyle", p.Style)
 		m.add("</w:pPr>")
+		if p.Chart != nil {
+			m.chartID++
+			p.Chart.inline(m, m.chartID)
+		}
 		for _, r := range p.Runs {
 			m.add("<w:r>")
 			m.font(r.Font)
@@ -171,6 +176,28 @@ func (d *Document) DOCX() ([]byte, error) {
 	for i, s := range d.Sections {
 		if s == nil {
 			return nil, errors.New("word: nil section")
+		}
+		id := body.chartID
+		for _, p := range s.Paragraphs {
+			if p == nil || p.Chart == nil {
+				continue
+			}
+			id++
+			if len(parts) >= 4093 {
+				return nil, ErrLimit
+			}
+			b, e := p.Chart.xml()
+			if e != nil {
+				return nil, e
+			}
+			total += len(b)
+			if total > maxOutput {
+				return nil, ErrLimit
+			}
+			name := fmt.Sprintf("charts/chart%d.xml", id)
+			parts["word/"+name] = b
+			rels.add(relationship(fmt.Sprintf("chart%d", id), "chart", name))
+			types.format(`<Override PartName="/word/%s" ContentType="%s"/>`, name, chartType)
 		}
 		body.paragraphs(s.Paragraphs)
 		if i+1 < len(d.Sections) {
