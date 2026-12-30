@@ -1,6 +1,8 @@
 package word
 
 import "testing"
+import "os"
+import "strings"
 
 func TestODTStructure(t *testing.T) {
 	var d Document
@@ -21,5 +23,20 @@ func TestODTStructure(t *testing.T) {
 	ps := doc.Sections[0].Paragraphs
 	if ps[0].Table.Rows[0][0].Content[0].Runs[0].Text != "Lake" || ps[1].List.Level != 2 || ps[2].Runs[0].Link.Target != "https://example.org" || ps[3].Formula[0].Value != "3" || ps[4].Runs[0].Note.Runs[0].Text != "Below" {
 		t.Fatal("missing ODT content")
+	}
+}
+
+func TestWriterODT(t *testing.T) {
+	b, e := os.ReadFile("testdata/writer.odt")
+	if e != nil {
+		t.Fatal(e)
+	}
+	d, e := ReadODT(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	h, e := d.HTML()
+	if e != nil || !strings.Contains(h, "Writer sample paragraph") {
+		t.Fatal(e, h)
 	}
 }

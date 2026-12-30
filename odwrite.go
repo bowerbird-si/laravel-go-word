@@ -7,6 +7,7 @@ import (
 )
 
 type odWriter struct {
+	names                           map[string]int
 	numbers                         []Numbering
 	used                            map[string]bool
 	styles, body, manifest, changes markup
@@ -263,8 +264,12 @@ func (w *odWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 				name = "Title"
 			}
 			x.format(`<text:h text:outline-level="%d" text:style-name="%s%d"><text:span text:style-name="%s">`, n, style, n, name)
-			for _, r := range p.Runs {
-				odLiteral(x, r.Text)
+			if p.hasNote() {
+				w.runs(p.Runs, cell, depth)
+			} else {
+				for _, r := range p.Runs {
+					odLiteral(x, r.Text)
+				}
 			}
 			x.add("</text:span></text:h>")
 			continue
@@ -328,7 +333,7 @@ func (w *odWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 	}
 }
 func (d *Document) odContent() (*odWriter, error) {
-	w := &odWriter{numbers: d.Numbering, used: map[string]bool{}}
+	w := &odWriter{names: numberIndex(d.Numbering), numbers: d.Numbering, used: map[string]bool{}}
 	w.begin()
 	for i, s := range d.Sections {
 		n := i + 1
@@ -357,12 +362,9 @@ func (w *odWriter) listStyle(l *ListItem) string {
 	}
 	var levels []Level
 	if l.Name != "" {
-		for i, n := range w.numbers {
-			if n.Name == l.Name {
-				name = "NamedList" + strconv.Itoa(i+1)
-				levels = n.Levels
-				break
-			}
+		if i, ok := w.names[l.Name]; ok {
+			name = "NamedList" + strconv.Itoa(i+1)
+			levels = w.numbers[i].Levels
 		}
 	}
 	if w.used[name] {

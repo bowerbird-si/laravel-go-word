@@ -26,9 +26,20 @@ type Level struct {
 	Left, Hanging, TabPos      uint32
 }
 
+func numberIndex(defs []Numbering) map[string]int {
+	index := make(map[string]int, len(defs))
+	for i, d := range defs {
+		if d.Name != "" {
+			index[d.Name] = i
+		}
+	}
+	return index
+}
+
 type numbering struct {
-	defs []Numbering
-	ids  map[int]int
+	names map[string]int
+	defs  []Numbering
+	ids   map[int]int
 }
 
 func preset(kind int) Numbering {
@@ -68,10 +79,11 @@ func (n *numbering) resolve(item ListItem) (int, error) {
 		return 0, errors.New("word: invalid list depth")
 	}
 	if item.Name != "" {
-		for i, v := range n.defs {
-			if v.Name == item.Name && int(item.Level) < len(v.Levels) {
-				return i + 1, nil
-			}
+		if n.names == nil {
+			n.names = numberIndex(n.defs)
+		}
+		if i, ok := n.names[item.Name]; ok && int(item.Level) < len(n.defs[i].Levels) {
+			return i + 1, nil
 		}
 		return 0, errors.New("word: undefined numbering level")
 	}

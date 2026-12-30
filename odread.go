@@ -14,18 +14,11 @@ const (
 )
 
 type odReader struct {
-	parts     map[string][]byte
-	styles    map[string]Font
-	remaining int
+	parts  map[string][]byte
+	styles map[string]Font
+	budget *documentBudget
 }
 
-func (r *odReader) use(n int) error {
-	if n > r.remaining || n < 0 {
-		return ErrLimit
-	}
-	r.remaining -= n
-	return nil
-}
 func (r *odReader) stylesFrom(n *xnode) {
 	if n.Name.Space == styleNS && n.Name.Local == "style" {
 		if f := n.find(styleNS, "text-properties"); f != nil {
@@ -42,8 +35,8 @@ func (r *odReader) stylesFrom(n *xnode) {
 		r.stylesFrom(c)
 	}
 }
-func readOD(parts map[string][]byte, d *Document) error {
-	r := odReader{parts: parts, remaining: maxOutput, styles: map[string]Font{}}
+func readOD(parts map[string][]byte, d *Document, l PackageLimits) error {
+	r := odReader{parts: parts, budget: newBudget(l), styles: map[string]Font{}}
 	if b, ok := parts["styles.xml"]; ok {
 		n, e := parseTree(b)
 		if e != nil {
@@ -93,10 +86,28 @@ func (r *odReader) blocks(n *xnode, s *Section, level int) error {
 	return nil
 }
 func (r *odReader) block(n *xnode, s *Section, level int) error {
+	if e := r.budget.charge(1, 0); e != nil {
+		return e
+	}
 	if n.Name.Space == odTable && n.Name.Local == "table" {
 		t := new(Table)
 		s.Paragraph().Table = t
-		for _, row := range n.children {
+		var rows []*xnode
+		var collect func(*xnode)
+		collect = func(parent *xnode) {
+			for _, c := range parent.children {
+				if c.Name.Space == odTable {
+					switch c.Name.Local {
+					case "table-row":
+						rows = append(rows, c)
+					case "table-header-rows", "table-row-group", "table-rows":
+						collect(c)
+					}
+				}
+			}
+		}
+		collect(n)
+		for _, row := range rows {
 			if row.Name.Space != odTable || row.Name.Local != "table-row" {
 				continue
 			}
@@ -120,7 +131,7 @@ func (r *odReader) block(n *xnode, s *Section, level int) error {
 		return nil
 	}
 	switch n.Name.Local {
-	case "section", "list-item", "list-header":
+	case "section", "table-of-content", "index-body", "index-title", "numbered-paragraph", "list-item", "list-header":
 		return r.blocks(n, s, level)
 	case "list":
 		if level >= 8 {
@@ -153,7 +164,7 @@ func (r *odReader) block(n *xnode, s *Section, level int) error {
 }
 func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 	push := func(v string) error {
-		if e := r.use(len(v) + 256); e != nil {
+		if e := r.budget.charge(1, len(v)+len(f.Name)+len(f.Lang)); e != nil {
 			return e
 		}
 		p.Runs = append(p.Runs, Run{Text: v, Font: f, Link: l})
@@ -169,7 +180,7 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 			if v := n.get(textNS, "c"); v != "" {
 				var e error
 				count, e = strconv.Atoi(v)
-				if e != nil || count <= 0 || count > r.remaining || count > 1<<20 {
+				if e != nil || count <= 0 || count > r.budget.limits.TextBytes-r.budget.text || count > 1<<20 {
 					return ErrLimit
 				}
 			}
@@ -218,10 +229,7 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 		switch n.Name.Local {
 		case "image":
 			if b, ok := r.parts[ref]; ok {
-				if e := r.use(len(b)); e != nil {
-					return e
-				}
-				pic, e := optionalPicture(b)
+				pic, e := r.budget.picture(b, Frame{}, true)
 				if e != nil {
 					return e
 				}
@@ -229,7 +237,7 @@ func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
 			}
 		case "object":
 			if b, ok := r.parts[ref+"/content.xml"]; ok {
-				if e := r.use(len(b)); e != nil {
+				if e := r.budget.charge(1, len(b)); e != nil {
 					return e
 				}
 				root, e := parseTree(b)

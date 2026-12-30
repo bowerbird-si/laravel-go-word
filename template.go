@@ -96,7 +96,7 @@ func (l PackageLimits) unpack(data []byte) (map[string][]byte, error) {
 		if uint64(len(b)) != f.UncompressedSize64 {
 			return nil, errors.New("word: ZIP size mismatch")
 		}
-		if strings.HasSuffix(key, ".xml") || strings.HasSuffix(key, ".rels") {
+		if (strings.HasSuffix(key, ".xml") || strings.HasSuffix(key, ".rels")) && !strings.HasPrefix(key, "customxml/") {
 			depth := 0
 			e = walkXML(b, func(tok xml.Token, _, _ int) error {
 				switch v := tok.(type) {
@@ -577,23 +577,34 @@ func (t *Template) Save() ([]byte, error) {
 	return data, e
 }
 
-// SetValues applies ordered replacement pairs atomically. Later names see earlier values.
+// SetValues applies replacements atomically in one pass. The last duplicate name wins.
 func (t *Template) SetValues(values [][2]string) error {
-	next := *t
-	work := uint64(512 << 20)
+	pairs := make(map[string]string, len(values))
 	for _, pair := range values {
-		for _, part := range next.stories {
-			n := uint64(len(next.parts[part]))
-			if n > work {
-				return ErrLimit
-			}
-			work -= n
+		name := pair[0]
+		if strings.HasPrefix(name, t.left) && strings.HasSuffix(name, t.right) && len(name) >= len(t.left)+len(t.right) {
+			name = name[len(t.left) : len(name)-len(t.right)]
 		}
-		if e := next.SetValue(pair[0], pair[1], -1); e != nil {
+		pairs[name] = pair[1]
+	}
+	next := map[string][]byte{}
+	left := maxOutput
+	for n, b := range t.parts {
+		left -= len(b)
+		next[n] = b
+	}
+	for _, n := range t.stories {
+		b, e := t.scan(t.parts[n], false, func(key string) (string, bool) { v, ok := pairs[key]; return v, ok })
+		if e != nil {
 			return e
 		}
+		left += len(t.parts[n]) - len(b)
+		if left < 0 {
+			return ErrLimit
+		}
+		next[n] = b
 	}
-	t.parts = next.parts
+	t.parts = next
 	return nil
 }
 

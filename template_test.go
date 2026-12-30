@@ -63,7 +63,7 @@ func TestFailedEditsPreserveValues(t *testing.T) {
 		t.Fatal("edits committed", e)
 	}
 }
-func TestSequential(t *testing.T) {
+func TestSinglePass(t *testing.T) {
 	var d Document
 	d.Section().Text("${x} ${y}")
 	b, e := d.DOCX()
@@ -82,7 +82,7 @@ func TestSequential(t *testing.T) {
 		t.Fatal(e)
 	}
 	doc, e := ReadDOCX(b)
-	if e != nil || doc.Sections[0].Paragraphs[0].Runs[0].Text != "done done" {
+	if e != nil || doc.Sections[0].Paragraphs[0].Runs[0].Text != "${y} done" {
 		t.Fatal(e)
 	}
 }
@@ -160,7 +160,7 @@ func TestParallelValues(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if got := out.Sections[0].Paragraphs[0].Runs[0].Text; got != "ok/ok/" {
+	if got := out.Sections[0].Paragraphs[0].Runs[0].Text; got != "[[b]]/ok/" {
 		t.Fatal(got)
 	}
 }

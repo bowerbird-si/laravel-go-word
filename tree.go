@@ -28,7 +28,7 @@ func mixedTree(b []byte, ordered bool) (*xnode, error) {
 		case xml.EndElement:
 			stack = stack[:len(stack)-1]
 		case xml.CharData:
-			if ordered {
+			if ordered && len(stack) > 1 {
 				p.children = append(p.children, &xnode{text: append([]byte(nil), v...)})
 			} else {
 				p.text = append(p.text, v...)

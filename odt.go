@@ -87,7 +87,7 @@ func (l PackageLimits) ReadODT(data []byte) (*Document, error) {
 	if e = d.Properties.read(parts["meta.xml"]); e != nil {
 		return nil, e
 	}
-	if e = readOD(parts, d); e != nil {
+	if e = readOD(parts, d, l); e != nil {
 		return nil, e
 	}
 	return d, nil

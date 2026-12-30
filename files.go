@@ -31,6 +31,9 @@ func (t *Template) SaveAs(path string) error {
 	if e != nil {
 		return e
 	}
+	return savePrivate(path, data)
+}
+func savePrivate(path string, data []byte) error {
 	f, e := os.CreateTemp(filepath.Dir(path), ".word-*")
 	if e != nil {
 		return e

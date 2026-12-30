@@ -9,6 +9,7 @@ import (
 )
 
 type richWriter struct {
+	names   map[string]int
 	numbers []Numbering
 	used    map[int]bool
 	markup
@@ -33,7 +34,7 @@ func (w *richWriter) index(table *[]string, v string) int {
 
 // RTF serializes the document as ASCII with signed UTF-16 escapes.
 func (d *Document) RTF() (string, error) {
-	w := richWriter{numbers: d.Numbering, used: map[int]bool{}, fonts: []string{"Arial"}, colors: []string{""}, reset: true}
+	w := richWriter{names: numberIndex(d.Numbering), numbers: d.Numbering, used: map[int]bool{}, fonts: []string{"Arial"}, colors: []string{""}, reset: true}
 	// The document colour table is populated by standalone body text.
 	for _, s := range d.Sections {
 		if s == nil {
@@ -252,7 +253,7 @@ func (w *richWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 			w.add(`\pard`)
 		case p.Picture != nil:
 			w.picture(p.Picture)
-		case p.Heading != nil || p.List != nil:
+		case (p.Heading != nil || p.List != nil) && !p.hasNote():
 			if p.List != nil {
 				w.listStart(p.List)
 			}
@@ -322,11 +323,8 @@ func (w *richWriter) listStart(item *ListItem) {
 	id := item.Preset + 1
 	if item.Name != "" {
 		id = 0
-		for i, n := range w.numbers {
-			if n.Name == item.Name {
-				id = 11 + i
-				break
-			}
+		if i, ok := w.names[item.Name]; ok {
+			id = 11 + i
 		}
 		if id == 0 {
 			w.err = errors.New("word: missing numbering style")

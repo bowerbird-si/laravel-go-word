@@ -79,6 +79,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 	if !bytesPrefix(data, `{\rtf1`) {
 		if utf8.Valid(data) && !strings.ContainsAny(string(data), "{}\\\x00") {
 			d := new(Document)
+			if e := newBudget(l).charge(2, len(data)); e != nil {
+				return nil, e
+			}
 			d.Section().Text(string(data))
 			return d, nil
 		}
@@ -94,15 +97,24 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 	var buf strings.Builder
 	skip := 0
 	var high rune
-	budget := 1000000
+	budget := newBudget(l)
+	if e := budget.charge(1, 0); e != nil {
+		return nil, e
+	}
+	var limitErr error
 	flush := func() {
 		if high != 0 {
 			buf.WriteRune('�')
 			high = 0
 		}
 		if buf.Len() != 0 {
+			if limitErr == nil {
+				limitErr = budget.charge(1, buf.Len())
+			}
+			if limitErr != nil {
+				return
+			}
 			p.Push(cleanText(buf.String()), st.font)
-			budget--
 			buf.Reset()
 		}
 	}
@@ -130,8 +142,8 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 		}
 	}
 	for i := 0; i < len(data); {
-		if budget <= 0 {
-			return nil, ErrLimit
+		if limitErr != nil {
+			return nil, limitErr
 		}
 		c := data[i]
 		i++
@@ -181,6 +193,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 				continue
 			case '*':
 				st.skip = true
+				continue
+			case '_':
+				emit(0x2011)
 				continue
 			case '~':
 				emit(160)
@@ -237,10 +252,15 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 				i += n
 				continue
 			}
+			if word == "shptxt" {
+				st.skip = false
+			}
 			if st.skip {
 				continue
 			}
 			switch word {
+			case "rquote", "lquote", "ldblquote", "rdblquote", "emdash", "endash", "bullet":
+				emit(map[string]rune{"rquote": '’', "lquote": '‘', "ldblquote": '“', "rdblquote": '”', "emdash": '—', "endash": '–', "bullet": '•'}[word])
 			case "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "fldinst", "generator", "listtable", "listoverridetable", "datastore", "xmlnstbl":
 				flush()
 				st.skip = true
@@ -251,7 +271,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 				flush()
 				story = &rtfStory{word, len(stack), len(s.Paragraphs)}
 				p = s.Paragraph()
-				budget--
+				if e := budget.charge(1, 0); e != nil {
+					return nil, e
+				}
 			case "trowd":
 				flush()
 				if row != nil {
@@ -261,7 +283,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 					p = s.Paragraph()
 				}
 				row = &rtfRow{start: len(s.Paragraphs) - 1}
-				budget--
+				if e := budget.charge(1, 0); e != nil {
+					return nil, e
+				}
 			case "cellx":
 				if row != nil {
 					if n < 0 || len(row.widths) > 65535 {
@@ -270,7 +294,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 					right := uint32(n)
 					row.widths = append(row.widths, max(right, row.right)-row.right)
 					row.right = right
-					budget--
+					if e := budget.charge(1, 0); e != nil {
+						return nil, e
+					}
 				}
 			case "cell":
 				flush()
@@ -282,7 +308,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 					if e != nil {
 						return nil, e
 					}
-					budget--
+					if e := budget.charge(1, 0); e != nil {
+						return nil, e
+					}
 				}
 			case "row":
 				flush()
@@ -296,7 +324,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 					}
 					row = nil
 				}
-				budget--
+				if e := budget.charge(1, 0); e != nil {
+					return nil, e
+				}
 			case "qc":
 				p.Format.Alignment = "center"
 			case "sa":
@@ -325,7 +355,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 			case "par":
 				flush()
 				p = s.Paragraph()
-				budget--
+				if e := budget.charge(1, 0); e != nil {
+					return nil, e
+				}
 			case "sect":
 				if row != nil || story != nil {
 					return nil, bad
@@ -333,7 +365,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 				flush()
 				s = d.Section()
 				p = s.Paragraph()
-				budget--
+				if e := budget.charge(1, 0); e != nil {
+					return nil, e
+				}
 			case "plain", "b", "i", "strike", "ul", "ulnone", "fs":
 				flush()
 				on := n != 0
@@ -358,6 +392,9 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 		default:
 			emit(st.page.DecodeByte(c))
 		}
+	}
+	if limitErr != nil {
+		return nil, limitErr
 	}
 	if len(stack) != 0 || row != nil || story != nil {
 		return nil, bad

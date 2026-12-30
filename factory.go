@@ -56,7 +56,7 @@ func (l PackageLimits) Read(f Format, src io.Reader) (*Document, error) {
 		}
 		return (HTMLImport{}).ReadWithLimits(string(data), l)
 	case MsDoc:
-		return ReadDOC(data)
+		return l.ReadDOC(data)
 	default:
 		return l.ReadDOCX(data)
 	}
@@ -140,7 +140,7 @@ func (w Writer) Save(path string, d *Document) error {
 	if e := w.Write(&b, d); e != nil {
 		return e
 	}
-	return os.WriteFile(path, b.Bytes(), 0600)
+	return savePrivate(path, b.Bytes())
 }
 
 // Validate checks field instructions, drawing types and paragraph heights before format selection.

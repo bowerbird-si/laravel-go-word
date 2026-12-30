@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // ReadOptions allows a caller to skip loading embedded images.
@@ -21,18 +22,11 @@ func cleanText(s string) string {
 		return r
 	}, s)
 }
-func optionalPicture(raw []byte) (*Picture, error) {
-	pic, e := NewPicture(raw, Frame{})
-	if errors.Is(e, ErrLimit) {
-		return nil, e
-	}
-	return pic, nil
-}
 
 type docInput struct {
 	t        *Template
 	skip     bool
-	budget   int
+	budget   *documentBudget
 	comments map[string]*Comment
 	notes    map[string]map[string][]Run
 }
@@ -43,10 +37,9 @@ type wordPart struct {
 
 func (r *docInput) part(name string) (*xnode, *wordPart, error) {
 	b := r.t.parts[name]
-	if len(b) > r.budget {
-		return nil, nil, ErrLimit
+	if e := r.budget.charge(1, 0); e != nil {
+		return nil, nil, e
 	}
-	r.budget -= len(b)
 	n, e := parseTree(b)
 	if e != nil {
 		return nil, nil, e
@@ -155,6 +148,9 @@ func (r *wordPart) blocks(root *xnode) ([]*Paragraph, error) {
 	for _, n := range root.children {
 		if n.Name.Space != wordNS {
 			continue
+		}
+		if e := r.budget.charge(1, 0); e != nil {
+			return nil, e
 		}
 		switch n.Name.Local {
 		case "p":
@@ -329,6 +325,14 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 					if c.Name.Space != wordNS {
 						continue
 					}
+					for _, name := range []string{f.Name, f.Style, f.Lang} {
+						if utf8.RuneCountInString(name) > 255 {
+							return &LimitError{"format name", 255}
+						}
+					}
+					if e := r.budget.charge(1, len(c.text)+len(f.Name)+len(f.Style)+len(f.Lang)); e != nil {
+						return e
+					}
 					value := string(c.text)
 					switch c.Name.Local {
 					case "br", "cr":
@@ -357,7 +361,16 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 						if !found {
 							continue
 						}
-						delete(r.notes[kind], id)
+						for _, run := range runs {
+							cost := len(run.Text) + 512
+							if run.Link != nil {
+								cost += len(run.Link.Target)
+							}
+							if e := r.budget.charge(1, cost); e != nil {
+								return e
+							}
+						}
+						runs = append([]Run(nil), runs...)
 						p.Runs = append(p.Runs, Run{Note: &Note{Endnote: kind == "endnote", Runs: runs}})
 						continue
 					case "pict", "drawing":
@@ -386,11 +399,7 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 						}
 						if rel := r.refs[id]; rel.kind == "image" && !rel.external {
 							raw := r.t.parts[rel.target]
-							if len(raw) > r.budget {
-								return ErrLimit
-							}
-							r.budget -= len(raw)
-							pic, e := optionalPicture(raw)
+							pic, e := r.budget.picture(raw, Frame{}, true)
 							if e != nil {
 								return e
 							}
@@ -410,10 +419,9 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 						continue
 					}
 					if l != nil {
-						if len(l.Target) > r.budget {
-							return ErrLimit
+						if e := r.budget.charge(0, len(l.Target)); e != nil {
+							return e
 						}
-						r.budget -= len(l.Target)
 					}
 					p.Runs = append(p.Runs, Run{Text: value, Font: f, Link: l, Revision: rev})
 				}
@@ -454,7 +462,7 @@ func (o ReadOptions) ReadDOCX(data []byte) (*Document, error) {
 			return nil, e
 		}
 	}
-	r := docInput{t: t, skip: o.SkipImages, budget: maxOutput, comments: map[string]*Comment{}, notes: make(map[string]map[string][]Run)}
+	r := docInput{t: t, skip: o.SkipImages, budget: newBudget(o.Limits), comments: map[string]*Comment{}, notes: make(map[string]map[string][]Run)}
 	root, part, e := r.part(t.stories[0])
 	if e != nil {
 		return nil, e

@@ -92,8 +92,14 @@ func boldRanges(word, table stream) ([]emphasis, error) {
 
 // ReadDOC imports the main text story of a Word 97 compound document.
 func ReadDOC(data []byte) (*Document, error) {
-	if len(data) > 32<<20 {
-		return nil, &LimitError{"input bytes", 32 << 20}
+	return (PackageLimits{}).ReadDOC(data)
+}
+
+// ReadDOC imports the binary main story with the caller's limits.
+func (l PackageLimits) ReadDOC(data []byte) (*Document, error) {
+	budget := newBudget(l)
+	if len(data) > budget.limits.InputBytes {
+		return nil, &LimitError{"input bytes", budget.limits.InputBytes}
 	}
 	// Bound the sector counts in the MS-CFB header before opening any stream.
 	if len(data) < 512 {
@@ -198,18 +204,23 @@ func ReadDOC(data []byte) (*Document, error) {
 	weight := false
 	var fields []bool
 	hidden := 0
-	nodes := 0
-	flush := func() {
+
+	flush := func() error {
 		if len(line) == 0 {
-			return
+			return nil
+		}
+		text := cleanText(string(utf16.Decode(line)))
+		if e := budget.charge(1, len(text)); e != nil {
+			return e
 		}
 		f := Font{}
 		if weight {
 			f.Bold = new(true)
 		}
-		p.Push(cleanText(string(utf16.Decode(line))), f)
+		p.Push(text, f)
 		line = line[:0]
-		nodes++
+		return nil
+
 	}
 	for i := 0; i < n; i++ {
 		a, b := pieces.u32(i*4), min(pieces.u32(i*4+4), end)
@@ -230,12 +241,12 @@ func ReadDOC(data []byte) (*Document, error) {
 			return nil, e
 		}
 		for j := 0; j < b-a; j++ {
-			if nodes >= 1000000 {
-				return nil, ErrLimit
-			}
 			if p == nil {
+				if e := budget.charge(1, 0); e != nil {
+					return nil, e
+				}
 				p = s.Paragraph()
-				nodes++
+
 			}
 			pos := fc + j*width
 			var u uint16
@@ -274,25 +285,35 @@ func ReadDOC(data []byte) (*Document, error) {
 			k := sort.Search(len(bold), func(k int) bool { return bold[k].end > pos })
 			on := k < len(bold) && bold[k].start <= pos
 			if u >= 11 && u <= 13 || on != weight {
-				flush()
+				if e := flush(); e != nil {
+					return nil, e
+				}
 				weight = on
+				if u == 11 || u == 12 {
+					if e := budget.charge(1, 0); e != nil {
+						return nil, e
+					}
+				}
 				if u == 11 {
 					p.LineBreak()
-					nodes++
+
 					continue
 				}
 				if u == 12 {
 					s.PageBreak()
-					nodes++
+
 				}
 				if u == 13 || u == 12 {
 					p = nil
 					continue
 				}
 			}
+
 			line = append(line, u)
 		}
 	}
-	flush()
+	if e := flush(); e != nil {
+		return nil, e
+	}
 	return d, nil
 }

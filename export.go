@@ -19,6 +19,7 @@ type HTMLOptions struct {
 func (d *Document) HTML() (string, error) { return d.HTMLWith(HTMLOptions{}) }
 
 type htmlOutput struct {
+	names map[string]int
 	markup
 	notes   []*Note
 	numbers []Numbering
@@ -34,7 +35,7 @@ func (d *Document) HTMLWith(o HTMLOptions) (string, error) {
 	if e := d.Validate(); e != nil {
 		return "", e
 	}
-	m := htmlOutput{numbers: d.Numbering}
+	m := htmlOutput{names: numberIndex(d.Numbering), numbers: d.Numbering}
 	m.add(`<!doctype html><html><head><meta charset="utf-8"/><title>`)
 	m.literal(d.Properties.Title)
 	m.add("</title><style>body{")
@@ -125,11 +126,8 @@ func (m *htmlOutput) blocks(ps []*Paragraph, depth int) {
 			for len(tags) < target {
 				i := len(tags)
 				levels := preset(item.Preset).Levels
-				for _, n := range m.numbers {
-					if item.Name != "" && n.Name == item.Name && len(n.Levels) > i {
-						levels = n.Levels
-						break
-					}
+				if j, ok := m.names[item.Name]; ok && len(m.numbers[j].Levels) > i {
+					levels = m.numbers[j].Levels
 				}
 				level := levels[i]
 				tag := "ul"
