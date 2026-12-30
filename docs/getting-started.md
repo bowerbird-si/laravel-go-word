@@ -1,7 +1,11 @@
 # Fill a Word template
 
+Install the package and replace an order number in a DOCX template. You can use the document API on its own or return a download from Laravel.
+
+Use Go 1.27. The Laravel adapter targets framework 0.7.
+
 ```sh
-go get github.com/bowerbird-si/laravel-go-word
+go get github.com/bowerbird-si/laravel-go-word@v0.1.0
 ```
 
 Fill a template in memory. An existing DOCX file can supply the bytes instead.
@@ -57,31 +61,7 @@ Set `WORD_FORMAT` to `Word2007`, `ODText`, `RTF` or `HTML`. The default is `Word
 
 Import the `laravelword` subpackage. Read configuration with `laravelword.FromEnv(env)`. In a handler, check the error from `cfg.Download(&doc, "order")` before returning the response. Save a copy with `cfg.Store(ctx, disk, "orders/order.docx", &doc)`.
 
-## Repeat a block from a file
-
-Put `${items}` and `${/items}` in separate paragraphs. Between them, put `${qty} × ${item}`. Each set of values produces one copy of the interior. Placeholders outside the block stay untouched.
-
-```go
-package orders
-
-import "github.com/bowerbird-si/laravel-go-word"
-
-func fillOrder() error {
-    order, err := word.OpenTemplateFile("order-template.docx")
-    if err != nil {
-        return err
-    }
-    if err := order.FillBlock("items", []map[string]string{
-        {"item": "Pen", "qty": "2"},
-        {"item": "Book", "qty": "1"},
-    }); err != nil {
-        return err
-    }
-    return order.SaveAs("order.docx")
-}
-```
-
-The package writes a private temporary file in the destination directory and renames it into place after serialization. Choose both paths in your application.
+See [Repeat a block from a file](cookbook.md#repeat-a-block-from-a-file) for an order with multiple lines.
 
 ## Images and repeated values
 
@@ -126,4 +106,7 @@ Field arguments `name`, `format` and `macro_name` are raw instruction text. In G
 
 ## Next
 
-See [Migrating from PHP](migrating-from-php.md) for the behavioural contract.
+- Try the [recipes for repeating blocks, saving downloads and converting uploads](cookbook.md).
+- Check [document limits](security.md) before accepting uploads.
+- [Troubleshoot missing values and conversion errors](troubleshooting.md).
+- Compare the APIs in [Migrating from PHP](migrating-from-php.md).
