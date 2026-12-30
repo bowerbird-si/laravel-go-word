@@ -222,7 +222,13 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 				pageAfter = true
 			}
 			block = true
-			*current = s.Paragraph()
+			if tag == "li" && n.FirstChild != nil && n.FirstChild.NextSibling == nil && (n.FirstChild.Data == "ol" || n.FirstChild.Data == "ul") && n.FirstChild.Type == html.ElementNode {
+				*current = nil
+				break
+			}
+			if !(tag == "p" && n.Parent != nil && n.Parent.Data == "li" && n.PrevSibling == nil && *current != nil) {
+				*current = s.Paragraph()
+			}
 			if tag[0] == 'h' {
 				(*current).Style = "Heading" + tag[1:]
 			}

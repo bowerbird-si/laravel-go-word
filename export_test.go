@@ -34,3 +34,15 @@ func TestHTMLStories(t *testing.T) {
 		t.Fatal("running content")
 	}
 }
+
+func TestHTMLListLevels(t *testing.T) {
+	var d Document
+	s := d.Section()
+	s.Text("one").List = &ListItem{Preset: 9}
+	s.Text("two").List = &ListItem{Preset: 9, Level: 1}
+	s.Text("three").List = &ListItem{Preset: 9}
+	body, e := d.HTML()
+	if e != nil || !strings.Contains(body, `<ol><li><p>one</p><ol type="a"><li><p>two</p></li></ol></li><li><p>three</p></li></ol>`) {
+		t.Fatal(e, body)
+	}
+}

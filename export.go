@@ -20,7 +20,8 @@ func (d *Document) HTML() (string, error) { return d.HTMLWith(HTMLOptions{}) }
 
 type htmlOutput struct {
 	markup
-	notes []*Note
+	notes   []*Note
+	numbers []Numbering
 }
 
 // HTMLWith renders HTML using the supplied options.
@@ -28,7 +29,7 @@ func (d *Document) HTMLWith(o HTMLOptions) (string, error) {
 	if e := d.Validate(); e != nil {
 		return "", e
 	}
-	var m htmlOutput
+	m := htmlOutput{numbers: d.Numbering}
 	m.add(`<!doctype html><html><head><meta charset="utf-8"/><title>`)
 	m.literal(d.Properties.Title)
 	m.add("</title><style>body{")
@@ -78,6 +79,8 @@ func (m *htmlOutput) blocks(ps []*Paragraph, depth int) {
 		m.err = ErrLimit
 		return
 	}
+	var tags []string
+	var previous *ListItem
 	for _, p := range ps {
 		if m.err != nil {
 			return
@@ -86,6 +89,61 @@ func (m *htmlOutput) blocks(ps []*Paragraph, depth int) {
 			m.err = errors.New("word: nil paragraph")
 			return
 		}
+		if p.Field != "" && len(p.Runs) == 0 {
+			continue
+		}
+		var item *ListItem
+		if p.List != nil {
+			item = p.List
+		}
+		target := 0
+		if item != nil {
+			target = int(item.Level) + 1
+			if target > 9 {
+				m.err = errors.New("word: invalid list depth")
+				return
+			}
+		}
+		if previous != nil && item != nil && (item.Preset != previous.Preset || item.Name != previous.Name) {
+			closeLists(m, tags, 0)
+			tags = nil
+		}
+		if len(tags) > target {
+			closeLists(m, tags, target)
+			tags = tags[:target]
+		}
+		if target > 0 {
+			if target == len(tags) {
+				m.add("</li><li>")
+			}
+			for len(tags) < target {
+				i := len(tags)
+				levels := preset(item.Preset).Levels
+				for _, n := range m.numbers {
+					if item.Name != "" && n.Name == item.Name && len(n.Levels) > i {
+						levels = n.Levels
+						break
+					}
+				}
+				level := levels[i]
+				tag := "ul"
+				if level.Format != "bullet" {
+					tag = "ol"
+				}
+				tags = append(tags, tag)
+				m.add("<" + tag)
+				if tag == "ol" {
+					if marker := map[string]string{"upperLetter": "A", "lowerLetter": "a", "upperRoman": "I", "lowerRoman": "i"}[level.Format]; marker != "" {
+						m.add(` type="` + marker + `"`)
+					}
+					if level.Start != nil && *level.Start != 1 {
+						m.format(` start="%d"`, *level.Start)
+					}
+				}
+				m.add("><li>")
+			}
+		}
+		previous = item
 		if p.TextBox != nil {
 			m.add("<div>")
 			m.blocks(p.TextBox.Content, depth+1)
@@ -125,9 +183,6 @@ func (m *htmlOutput) blocks(ps []*Paragraph, depth int) {
 		}
 		if p.TextBreak {
 			m.add("<p>&#160;</p>")
-			continue
-		}
-		if p.Field != "" && len(p.Runs) == 0 {
 			continue
 		}
 		if f := p.Instruction; f != nil {
@@ -211,6 +266,12 @@ func (m *htmlOutput) blocks(ps []*Paragraph, depth int) {
 		}
 		m.inline(p.Runs, false)
 		m.add("</" + tag + ">")
+	}
+	closeLists(m, tags, 0)
+}
+func closeLists(m *htmlOutput, tags []string, keep int) {
+	for i := len(tags) - 1; i >= keep; i-- {
+		m.add("</li></" + tags[i] + ">")
 	}
 }
 func fallbackSize(n, d uint16) uint16 {
