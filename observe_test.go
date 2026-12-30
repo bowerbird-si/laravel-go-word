@@ -1,0 +1,275 @@
+package word
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"testing"
+)
+
+type recipe struct {
+	Sections []struct {
+		Body, Header, Footer []recipePara
+		Page                 struct {
+			PaperSize, Orientation string
+			ColsNum                uint16
+		}
+	}
+	Import, Input             *string
+	Binary, Format, Read, Out string
+	Template                  [][]any
+	Delimiters                []string
+}
+type recipePara struct {
+	Runs    [][]any
+	Chart   []any
+	Formula [][]any
+}
+
+func str(v any) string { s, _ := v.(string); return s }
+func numberArg(v any, def int) int {
+	n, ok := v.(float64)
+	if !ok {
+		return def
+	}
+	return int(n)
+}
+func boolean(v any) *bool {
+	b, ok := v.(bool)
+	if !ok {
+		return nil
+	}
+	return &b
+}
+func paragraphsFrom(ps []recipePara) []*Paragraph {
+	var out []*Paragraph
+	for _, v := range ps {
+		p := new(Paragraph)
+		for _, r := range v.Runs {
+			f, _ := r[1].(map[string]any)
+			size, _ := f["size"].(float64)
+			p.Push(str(r[0]), Font{Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Strike: boolean(f["strikethrough"]), Size: size, Name: str(f["name"]), Colour: str(f["color"]), Underline: str(f["underline"])})
+		}
+		if len(v.Chart) >= 3 {
+			args := v.Chart
+			c := &Chart{Kind: str(args[0])}
+			var s Series
+			if len(args) > 3 {
+				style, _ := args[3].(map[string]any)
+				c.Title = str(style["title"])
+				if style["showLegend"] == true {
+					c.Legend = str(style["legendPosition"])
+				}
+			}
+			if len(args) > 4 {
+				s.Name = str(args[4])
+			}
+			xs, _ := args[1].([]any)
+			ys, _ := args[2].([]any)
+			for _, x := range xs {
+				s.Categories = append(s.Categories, fmt.Sprint(x))
+			}
+			for _, y := range ys {
+				if n, ok := y.(float64); ok {
+					s.Values = append(s.Values, n)
+				}
+			}
+			c.Series = []Series{s}
+			p.Chart = c
+		}
+		for _, a := range v.Formula {
+			atom := Atom{Kind: str(a[0]), Value: fmt.Sprint(a[1])}
+			if len(a) > 2 {
+				atom.Second = fmt.Sprint(a[2])
+			}
+			p.Formula = append(p.Formula, atom)
+		}
+		out = append(out, p)
+	}
+	return out
+}
+func observe(v recipe) (map[string]any, error) {
+	d := new(Document)
+	for _, sec := range v.Sections {
+		s := d.Section()
+		s.Paragraphs = paragraphsFrom(sec.Body)
+		s.Header = paragraphsFrom(sec.Header)
+		s.Footer = paragraphsFrom(sec.Footer)
+		switch sec.Page.PaperSize {
+		case "A5":
+			s.Page.Width, s.Page.Height = 8391, 11906
+		case "Letter":
+			s.Page.Width, s.Page.Height = 12240, 15840
+		}
+		if sec.Page.Orientation == "landscape" {
+			s.Page.Width, s.Page.Height = s.Page.Height, s.Page.Width
+		}
+		if sec.Page.ColsNum > 0 {
+			s.Page.Columns = sec.Page.ColsNum
+		}
+	}
+	var e error
+	if v.Import != nil {
+		d, e = ReadHTML(*v.Import)
+		if e != nil {
+			return nil, e
+		}
+	}
+	meta := map[string]any{}
+	var data []byte
+	switch {
+	case v.Binary != "":
+		data, e = os.ReadFile(v.Binary)
+	case v.Input != nil:
+		data = []byte(*v.Input)
+	case v.Template != nil:
+		data, e = d.DOCX()
+		if e != nil {
+			return nil, e
+		}
+		t, e := OpenTemplate(data)
+		if e != nil {
+			return nil, e
+		}
+		if len(v.Delimiters) == 2 {
+			if e = t.Delimiters(v.Delimiters[0], v.Delimiters[1]); e != nil {
+				return nil, e
+			}
+		}
+		counts := func() ([]any, error) {
+			vars, e := t.Variables()
+			pairs := []any{}
+			for _, x := range vars {
+				pairs = append(pairs, []any{x.Name, x.Count})
+			}
+			return pairs, e
+		}
+		if meta["before"], e = counts(); e != nil {
+			return nil, e
+		}
+		for _, op := range v.Template {
+			for len(op) < 5 {
+				op = append(op, nil)
+			}
+			key := str(op[1])
+			switch op[0] {
+			case "setValue":
+				e = t.SetValue(key, str(op[2]), numberArg(op[3], -1))
+			case "cloneBlock":
+				if op[3] != false {
+					e = t.CloneBlock(key, numberArg(op[2], 1), op[4] == true)
+				}
+			case "deleteBlock":
+				e = t.CloneBlock(key, 0, false)
+			default:
+				return map[string]any{"unsupported": true}, nil
+			}
+			if e != nil {
+				return nil, e
+			}
+		}
+		if meta["after"], e = counts(); e != nil {
+			return nil, e
+		}
+		data, e = t.Save()
+		if e != nil {
+			return nil, e
+		}
+	default:
+		switch v.Format {
+		case "ODText":
+			data, e = d.ODT()
+		case "HTML", "RTF":
+			var text string
+			if v.Format == "HTML" {
+				text, e = d.HTML()
+			} else {
+				text, e = d.RTF()
+			}
+			data = []byte(text)
+		default:
+			data, e = d.DOCX()
+		}
+	}
+	if e != nil {
+		return nil, e
+	}
+	if v.Read == "" {
+		return meta, os.WriteFile(v.Out, data, 0600)
+	}
+	switch v.Read {
+	case "MsDoc":
+		d, e = ReadDOC(data)
+	case "Word2007":
+		d, e = ReadDOCX(data)
+	case "HTML":
+		d, e = ReadHTML(string(data))
+	case "RTF":
+		d, e = ReadRTF(data)
+	case "ODText":
+		d, e = ReadODT(data)
+	default:
+		return nil, errors.New("reader")
+	}
+	if e != nil {
+		return nil, e
+	}
+	var sections []any
+	for _, s := range d.Sections {
+		var ps []any
+		for _, p := range s.Paragraphs {
+			var runs []any
+			for _, r := range p.Runs {
+				var colour, size any
+				if r.Font.Colour != "" {
+					colour = r.Font.Colour
+				}
+				if r.Font.Size != 0 {
+					size = r.Font.Size
+				}
+				runs = append(runs, []any{r.Text, r.Font.Bold, r.Font.Italic, size, colour})
+			}
+			ps = append(ps, runs)
+		}
+		sections = append(sections, ps)
+	}
+	meta["read"] = sections
+	return meta, nil
+}
+func TestObserve(t *testing.T) {
+	path := os.Getenv("WORD_RECIPES")
+	if path == "" {
+		t.Skip("run via conformance/compare.py")
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		var v recipe
+		if e = json.Unmarshal(sc.Bytes(), &v); e != nil {
+			t.Fatal(e)
+		}
+		out, e := observe(v)
+		if e != nil {
+			kind := "native"
+			if e.Error() == "word: unsupported Word expression" {
+				kind = "NotImplementedException"
+			}
+			out = map[string]any{"error": kind}
+		}
+		b, e := json.Marshal(out)
+		if e != nil {
+			t.Fatal(e)
+		}
+		fmt.Println("OBS " + string(b))
+	}
+	if e = sc.Err(); e != nil {
+		t.Fatal(e)
+	}
+}
