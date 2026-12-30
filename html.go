@@ -3,9 +3,7 @@ package word
 import (
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"golang.org/x/net/html"
-	"math"
 	"strings"
 )
 
@@ -125,87 +123,4 @@ func ReadHTML(source string) (*Document, error) {
 		return nil, e
 	}
 	return d, nil
-}
-
-// HTML writes escaped HTML and validated inline character styles.
-func (d *Document) HTML() (string, error) {
-	var m markup
-	m.add(`<!doctype html><html><head><meta charset="utf-8"></head><body>`)
-	for i, s := range d.Sections {
-		if s == nil {
-			return "", errors.New("word: nil section")
-		}
-		m.format(`<div style="page:page%d">`, i+1)
-		for _, p := range s.Paragraphs {
-			if p == nil {
-				return "", errors.New("word: nil paragraph")
-			}
-			tag := "p"
-			if len(p.Style) == 8 && strings.HasPrefix(p.Style, "Heading") && p.Style[7] >= '1' && p.Style[7] <= '6' {
-				tag = "h" + p.Style[7:]
-			}
-			if p.Heading != nil && *p.Heading > 0 && *p.Heading <= 6 {
-				tag = fmt.Sprintf("h%d", *p.Heading)
-			}
-			m.add("<" + tag + ">")
-			for _, r := range p.Runs {
-				if r.Link != nil {
-					dest, e := r.Link.destination()
-					if e != nil {
-						return "", e
-					}
-					m.add(`<a href="`)
-					m.literal(dest)
-					m.add(`">`)
-				}
-				f := r.Font
-				var css []string
-				if f.Bold != nil && *f.Bold {
-					css = append(css, "font-weight:bold")
-				}
-				if f.Italic != nil && *f.Italic {
-					css = append(css, "font-style:italic")
-				}
-				if f.Size > 0 && !math.IsInf(f.Size, 0) {
-					css = append(css, fmt.Sprintf("font-size:%gpt", f.Size))
-				}
-				if validColour(f.Colour) {
-					css = append(css, "color:#"+f.Colour)
-				}
-				if f.Underline != "" {
-					css = append(css, "text-decoration:underline")
-				}
-				if f.Strike != nil && *f.Strike {
-					css = append(css, "text-decoration:line-through")
-				}
-				if len(css) > 0 {
-					m.format(`<span style="%s">`, strings.Join(css, ";"))
-				}
-				first := true
-				for line := range strings.SplitSeq(r.Text, "\n") {
-					if !first {
-						m.add("<br>")
-					}
-					first = false
-					m.literal(line)
-					if m.err != nil {
-						return "", m.err
-					}
-				}
-				if len(css) > 0 {
-					m.add("</span>")
-				}
-				if r.Link != nil {
-					m.add("</a>")
-				}
-			}
-			m.add("</" + tag + ">")
-		}
-		m.add("</div>")
-	}
-	m.add("</body></html>")
-	if m.err != nil {
-		return "", m.err
-	}
-	return m.String(), nil
 }

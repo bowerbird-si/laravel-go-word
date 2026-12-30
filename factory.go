@@ -68,6 +68,7 @@ func (f Format) Open(path string) (*Document, error) {
 
 // Writer serializes the supplied document. Disk caching stages the completed file before delivery.
 type Writer struct {
+	HTML           HTMLOptions
 	Format         Format
 	UseDiskCaching bool
 	Directory      string
@@ -93,7 +94,7 @@ func (w Writer) Write(dst io.Writer, d *Document) error {
 		if w.Format == RTF {
 			text, e = d.RTF()
 		} else {
-			text, e = d.HTML()
+			text, e = d.HTMLWith(w.HTML)
 		}
 		data = []byte(text)
 	default:
