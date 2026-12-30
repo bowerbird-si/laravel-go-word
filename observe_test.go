@@ -10,6 +10,7 @@ import (
 )
 
 type recipe struct {
+	Extract  bool
 	Image    string
 	Sections []struct {
 		Body, Header, Footer []recipePara
@@ -68,7 +69,21 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 		for _, r := range v.Runs {
 			f, _ := r[1].(map[string]any)
 			size, _ := f["size"].(float64)
-			p.Push(str(r[0]), Font{Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Strike: boolean(f["strikethrough"]), Size: size, Name: str(f["name"]), Colour: str(f["color"]), Underline: str(f["underline"])})
+			vertical := ""
+			if f["superScript"] == true {
+				vertical = "superscript"
+			} else if f["subScript"] == true {
+				vertical = "subscript"
+			}
+			small, all := boolean(f["smallCaps"]), boolean(f["allCaps"])
+			if small != nil && *small {
+				all = new(false)
+			} else if all != nil && *all {
+				small = new(false)
+			}
+			p.Push(str(r[0]), Font{RTL: f["rtl"] == true, Hidden: f["hidden"] == true, NoProof: f["noProof"] == true,
+				Scale: int16(numberArg(f["scale"], 0)), Spacing: int16(numberArg(f["spacing"], 0)), Position: int16(numberArg(f["position"], 0)), Kerning: int16(numberArg(f["kerning"], 0)),
+				Vertical: vertical, SmallCaps: small, AllCaps: all, Highlight: str(f["fgColor"]), DoubleStrike: f["doubleStrikethrough"] == true, Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Strike: boolean(f["strikethrough"]), Size: size, Name: str(f["name"]), Colour: str(f["color"]), Underline: str(f["underline"])})
 		}
 		if len(v.Chart) >= 3 {
 			args := v.Chart
@@ -242,6 +257,10 @@ func observe(v recipe) (map[string]any, error) {
 	}
 	if e != nil {
 		return nil, e
+	}
+	if v.Extract {
+		names, err := ExtractVariables(data)
+		return map[string]any{"extract": names}, err
 	}
 	if v.Read == "" {
 		return meta, os.WriteFile(v.Out, data, 0600)
