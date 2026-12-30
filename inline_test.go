@@ -300,3 +300,134 @@ func TestFieldAfterBreak(t *testing.T) {
 		t.Error("field order")
 	}
 }
+
+func TestParsedHTMLLimits(t *testing.T) {
+	for wrap, item := range map[string]string{"ol": "<li>a", "div": "<p>b", "table": "<tr><td>a<td>b", "select": "<option>a", "dl": "<dt>a<dd>b", "textarea": "<div>", "script": "<div>"} {
+		d, e := ReadHTML("<" + wrap + ">" + strings.Repeat(item, 200) + "</" + wrap + ">")
+		if e != nil {
+			t.Fatal(wrap, e)
+		}
+		if _, e = d.DOCX(); e != nil {
+			t.Fatal(wrap, e)
+		}
+	}
+}
+func TestFragmentedRanges(t *testing.T) {
+	for _, name := range []string{"sp_comment", "sp_nested", "sp_toc", "sp_fmt"} {
+		b, e := os.ReadFile("testdata/" + name + ".docx")
+		if e != nil {
+			t.Fatal(e)
+		}
+		d, e := ReadDOCX(b)
+		if e != nil {
+			t.Fatal(e)
+		}
+		b, e = d.DOCX()
+		xml := mustPart(t, b, e, "word/document.xml")
+		if strings.Contains(xml, "instrText") {
+			t.Fatal(name)
+		}
+		switch name {
+		case "sp_comment":
+			_, tail, ok := strings.Cut(xml, "<w:commentRangeStart")
+			span, _, end := strings.Cut(tail, "<w:commentRangeEnd")
+			if !ok || !end || !strings.Contains(span, "AAA") || !strings.Contains(span, "<w:pict") || !strings.Contains(span, "BBB") {
+				t.Fatal(name)
+			}
+		case "sp_nested":
+			if !strings.Contains(xml, "YRES") || strings.Contains(xml, ">3<") {
+				t.Fatal(name)
+			}
+		case "sp_toc":
+			for _, v := range []string{"ENTRYA", "ENTRYB", ">4<", ">5<"} {
+				if !strings.Contains(xml, v) {
+					t.Fatal(name, v)
+				}
+			}
+		default:
+			if strings.Count(xml, "Quote") != 3 || strings.Count(xml, "center") != 3 {
+				t.Fatal(name)
+			}
+		}
+	}
+}
+func TestListInstances(t *testing.T) {
+	d, e := ReadHTML("<ol><li>a<li>b</ol><ol><li>c</ol><ol start=5><li>d</ol><ol start=5><li>e</ol>")
+	if e != nil || len(d.Numbering) != 2 {
+		t.Fatal(e)
+	}
+	b, e := d.DOCX()
+	if strings.Count(mustPart(t, b, e, "word/numbering.xml"), "<w:startOverride") != 4 {
+		t.Fatal("overrides")
+	}
+	b, e = d.ODT()
+	if strings.Count(mustPart(t, b, e, "content.xml"), "<text:list ") != 4 {
+		t.Fatal("ODT lists")
+	}
+	h, e := d.HTML()
+	if e != nil || strings.Count(h, "<ol") != 4 {
+		t.Fatal("HTML lists", e)
+	}
+}
+
+func TestAppendedLists(t *testing.T) {
+	d, e := ReadHTML("<ol><li>A</ol>")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = (HTMLImport{}).Append(d, d.Sections[0], "<ol><li>B</ol><ol start=5><li>C</ol>"); e != nil {
+		t.Fatal(e)
+	}
+	if len(d.Numbering) != 2 {
+		t.Fatal("styles")
+	}
+	b, e := d.DOCX()
+	x := mustPart(t, b, e, "word/numbering.xml")
+	if strings.Count(x, "<w:num ") != 3 || strings.Count(x, "<w:startOverride") != 3 {
+		t.Fatal("list counters")
+	}
+}
+func TestPictureBudgets(t *testing.T) {
+	b, e := os.ReadFile("testdata/inline/picture.docx")
+	if e != nil {
+		t.Fatal(e)
+	}
+	l := PackageLimits{DocumentPixels: 64}
+	if _, e = l.ReadDOCX(b); e != nil {
+		t.Fatal(e)
+	}
+	parts, e := unpack(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for key, data := range parts {
+		if strings.HasPrefix(key, "word/media/") {
+			parts["word/media/copy.png"] = data
+			break
+		}
+	}
+	b, e = pack(parts)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = l.OpenTemplate(b); e != nil {
+		t.Fatal(e)
+	}
+	parts["word/media/tile.png"], e = os.ReadFile("conformance/assets/tile.png")
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, e = pack(parts)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, e = l.OpenTemplate(b)
+	var failure *LimitError
+	if !errors.As(e, &failure) || failure.Resource != "document pixels" || failure.Threshold != 64 {
+		t.Fatal(e)
+	}
+	high := (PackageLimits{Nodes: 5000000, ModelNodes: 2000000}).effective()
+	if high.Nodes != 4000000 || high.ModelNodes != 1000000 {
+		t.Fatal(high)
+	}
+}
