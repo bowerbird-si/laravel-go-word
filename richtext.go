@@ -245,6 +245,7 @@ func (w *richWriter) blocks(ps []*Paragraph, cell bool, depth int) {
 			w.add(`\page`)
 			continue
 		case p.TextBreak:
+			w.previous = "initial"
 			w.add(`\pard`)
 		case p.Picture != nil:
 			w.picture(p.Picture)

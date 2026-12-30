@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 func (m *markup) rtfText(s string) {
@@ -66,7 +67,15 @@ func codepage(n int) *charmap.Charmap {
 // ReadRTF imports scoped RTF text and formatting, including Unicode fallback counts.
 func ReadRTF(data []byte) (*Document, error) {
 	bad := errors.New("word: invalid RTF")
-	if len(data) > 32<<20 || !bytesPrefix(data, `{\rtf1`) {
+	if len(data) > 32<<20 {
+		return nil, ErrLimit
+	}
+	if !bytesPrefix(data, `{\rtf1`) {
+		if utf8.Valid(data) && !strings.ContainsAny(string(data), "{}\\\x00") {
+			d := new(Document)
+			d.Section().Text(string(data))
+			return d, nil
+		}
 		return nil, bad
 	}
 	d := new(Document)
@@ -74,6 +83,8 @@ func ReadRTF(data []byte) (*Document, error) {
 	p := s.Paragraph()
 	st := rtfState{uc: 1, page: charmap.Windows1252}
 	var stack []rtfState
+	var row *rtfRow
+	var story *rtfStory
 	var buf strings.Builder
 	skip := 0
 	var high rune
@@ -138,6 +149,17 @@ func ReadRTF(data []byte) (*Document, error) {
 			}
 			flush()
 			skip = 0
+			if story != nil && story.depth == len(stack) {
+				if row != nil {
+					return nil, bad
+				}
+				var e error
+				p, e = story.end(s)
+				if e != nil {
+					return nil, e
+				}
+				story = nil
+			}
 			st = stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 		case '\r', '\n':
@@ -213,9 +235,66 @@ func ReadRTF(data []byte) (*Document, error) {
 				continue
 			}
 			switch word {
-			case "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "fldinst", "generator", "header", "footer", "listtable", "listoverridetable", "datastore", "xmlnstbl":
+			case "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "fldinst", "generator", "listtable", "listoverridetable", "datastore", "xmlnstbl":
 				flush()
 				st.skip = true
+			case "header", "footer", "headerf", "footerf", "headerl", "footerl", "footnote":
+				if story != nil || row != nil {
+					return nil, bad
+				}
+				flush()
+				story = &rtfStory{word, len(stack), len(s.Paragraphs)}
+				p = s.Paragraph()
+				budget--
+			case "trowd":
+				flush()
+				if row != nil {
+					return nil, bad
+				}
+				if len(p.Runs) > 0 {
+					p = s.Paragraph()
+				}
+				row = &rtfRow{start: len(s.Paragraphs) - 1}
+				budget--
+			case "cellx":
+				if row != nil {
+					if n < 0 || len(row.widths) > 65535 {
+						return nil, bad
+					}
+					right := uint32(n)
+					row.widths = append(row.widths, max(right, row.right)-row.right)
+					row.right = right
+					budget--
+				}
+			case "cell":
+				flush()
+				if row == nil {
+					emit('\t')
+				} else {
+					var e error
+					p, e = row.cell(s)
+					if e != nil {
+						return nil, e
+					}
+					budget--
+				}
+			case "row":
+				flush()
+				if row == nil {
+					p = s.Paragraph()
+				} else {
+					var e error
+					p, e = row.finish(s)
+					if e != nil {
+						return nil, e
+					}
+					row = nil
+				}
+				budget--
+			case "qc":
+				p.Format.Alignment = "center"
+			case "sa":
+				p.Format.After = new(int32(n))
 			case "ansicpg":
 				st.page = codepage(n)
 				if st.page == nil {
@@ -235,13 +314,16 @@ func ReadRTF(data []byte) (*Document, error) {
 				skip = st.uc
 			case "line":
 				emit('\n')
-			case "tab", "cell":
+			case "tab":
 				emit('\t')
-			case "par", "row":
+			case "par":
 				flush()
 				p = s.Paragraph()
 				budget--
 			case "sect":
+				if row != nil || story != nil {
+					return nil, bad
+				}
 				flush()
 				s = d.Section()
 				p = s.Paragraph()
@@ -271,7 +353,7 @@ func ReadRTF(data []byte) (*Document, error) {
 			emit(st.page.DecodeByte(c))
 		}
 	}
-	if len(stack) != 0 {
+	if len(stack) != 0 || row != nil || story != nil {
 		return nil, bad
 	}
 	return d, nil

@@ -558,7 +558,7 @@ func observe(v recipe) (map[string]any, error) {
 		}
 		meta["inspect"] = map[string]any{"Settings.Zoom": zoom, "DocInfo.Title": d.Properties.Title, "DocInfo.Creator": d.Properties.Creator, "DocInfo.Subject": d.Properties.Subject}
 	}
-	if v.Read == "Word2007" || v.Read == "HTML" || v.Read == "ODText" {
+	if v.Read == "Word2007" || v.Read == "HTML" || v.Read == "ODText" || v.Read == "RTF" {
 		meta["structure"] = observedSections(d)
 	} else {
 		meta["read"] = sections
@@ -646,7 +646,7 @@ func observedRuns(runs []Run) []any {
 			}
 			note = []any{kind, observedRuns(r.Note.Runs)}
 		}
-		out = append(out, []any{r.Text, f.Bold, f.Italic, f.Size, f.Colour, r.LineBreak, link, edit, note})
+		out = append(out, []any{r.Text, f.Bold, f.Italic, f.Size, f.Colour, r.LineBreak, link, edit, note, f.Strike})
 	}
 	return out
 }
