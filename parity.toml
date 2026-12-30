@@ -435,7 +435,7 @@ core = true
 id = "values"
 upstream = "Scalar, array and map substitutions, limits and line endings"
 status = "covered"
-tests = ["values_test.go::TestValues", "template_test.go::TestSequential", "template_test.go::TestParallelValues", "transform_test.go::TestFiniteAndTransform"]
+tests = ["values_test.go::TestValues", "template_test.go::TestSinglePass", "template_test.go::TestParallelValues", "transform_test.go::TestFiniteAndTransform"]
 core = true
 
 [[ability]]
