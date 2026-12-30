@@ -287,3 +287,45 @@ func (t *Template) rows(name string, count int, remove bool) error {
 	}
 	return errors.New("word: no matching table row")
 }
+
+// FillRows clones a row group per record, then fills its indexed placeholders in one pass.
+// Missing fields keep their indexed names. Replacement text is literal.
+func (t *Template) FillRows(name string, rows []map[string]string) error {
+	next := *t
+	next.parts = make(map[string][]byte, len(t.parts))
+	for k, v := range t.parts {
+		next.parts[k] = v
+	}
+	if e := next.CloneRow(name, len(rows)); e != nil {
+		return e
+	}
+	left := maxOutput
+	for _, b := range next.parts {
+		left -= len(b)
+	}
+	for _, part := range next.stories {
+		src := next.parts[part]
+		out, e := next.scan(src, false, func(key string) (string, bool) {
+			pos := strings.LastIndexByte(key, '#')
+			if pos < 0 {
+				return "", false
+			}
+			n, e := strconv.Atoi(key[pos+1:])
+			if e != nil || n < 1 || n > len(rows) || strconv.Itoa(n) != key[pos+1:] {
+				return "", false
+			}
+			val, ok := rows[n-1][key[:pos]]
+			return val, ok
+		})
+		if e != nil {
+			return e
+		}
+		left += len(src) - len(out)
+		if left < 0 {
+			return ErrLimit
+		}
+		next.parts[part] = out
+	}
+	t.parts = next.parts
+	return nil
+}

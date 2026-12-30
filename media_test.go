@@ -31,3 +31,25 @@ func TestPicture(t *testing.T) {
 		t.Fatal(v, e)
 	}
 }
+
+func TestEmptyImageDimensions(t *testing.T) {
+	var d Document
+	d.Section().Text("${x::} ${x::2cm} ${x:30pt:}")
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	tmpl, e := OpenTemplate(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = tmpl.SetImage("x", ImageOptions{}, func() ([]byte, error) { return os.ReadFile("conformance/assets/tile.png") }); e != nil {
+		t.Fatal(e)
+	}
+	xml := string(tmpl.parts["word/document.xml"])
+	for _, want := range []string{"width:6px;height:3px", "width:4cm;height:2cm", "width:30pt;height:15pt"} {
+		if !strings.Contains(xml, want) {
+			t.Fatal(want)
+		}
+	}
+}

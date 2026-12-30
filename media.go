@@ -44,7 +44,8 @@ func dimensionText(n float64, u string) string {
 	}
 	return strconv.FormatFloat(n, 'f', -1, 64) + u
 }
-func (o ImageOptions) dimensions(args string, ratio float64) string {
+func (o ImageOptions) dimensions(args string, nativeWidth, nativeHeight int) string {
+	ratio := float64(nativeWidth) / float64(nativeHeight)
 	width, height := "", ""
 	fit := true
 	for i, item := range strings.Split(args, ":") {
@@ -77,7 +78,16 @@ func (o ImageOptions) dimensions(args string, ratio float64) string {
 	}
 	w, u := size(width, 115)
 	h, v := size(height, 70)
-	if fit && u == v && u != "auto" {
+	if strings.Contains(args, ":") && (width == "" || height == "") {
+		switch {
+		case width == "" && height == "":
+			w, h = float64(nativeWidth), float64(nativeHeight)
+		case width == "" && v != "auto":
+			w, u = h*ratio, v
+		case height == "" && u != "auto":
+			h, v = w/ratio, u
+		}
+	} else if fit && u == v && u != "auto" {
 		if h*ratio > w {
 			h = w / ratio
 		} else {
@@ -210,7 +220,7 @@ func (t *Template) SetImage(name string, options ImageOptions, load func() ([]by
 			if !match(k) {
 				return "", false
 			}
-			style := options.dimensions(strings.TrimPrefix(strings.TrimPrefix(k, name), ":"), float64(cfg.Width)/float64(cfg.Height))
+			style := options.dimensions(strings.TrimPrefix(strings.TrimPrefix(k, name), ":"), cfg.Width, cfg.Height)
 			return fmt.Sprintf(`<w:pict xmlns:w="%s" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="%s"><v:shape type="#_x0000_t75" filled="f" stroked="f" style="%s"><v:imagedata r:id="%s" o:title=""/></v:shape></w:pict>`, wordNS, relNS, style, id), true
 		})
 		if e != nil {
