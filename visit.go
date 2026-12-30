@@ -191,7 +191,7 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 		if *current == nil {
 			ensure().PlainText = true
 		}
-		ensure().Push(n.Data, f)
+		ensure().Push(cleanText(n.Data), f)
 		return nil
 	}
 	block := false
@@ -323,11 +323,11 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 			}
 			l := Link{Target: href, Internal: internal}
 			if _, e := l.destination(); e != nil {
-				p.Push(htmlContent(n), f)
+				p.Push(cleanText(htmlContent(n)), f)
 				return nil
 			}
 			htmlStyle(nil, &f, css)
-			p.Runs = append(p.Runs, Run{Text: htmlContent(n), Font: f, Link: &l, HTMLLink: true})
+			p.Runs = append(p.Runs, Run{Text: cleanText(htmlContent(n)), Font: f, Link: &l, HTMLLink: true})
 			return nil
 		}
 		htmlStyle(*current, &f, css)

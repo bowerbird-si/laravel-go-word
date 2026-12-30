@@ -101,7 +101,7 @@ func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
 			high = 0
 		}
 		if buf.Len() != 0 {
-			p.Push(buf.String(), st.font)
+			p.Push(cleanText(buf.String()), st.font)
 			budget--
 			buf.Reset()
 		}

@@ -11,6 +11,17 @@ type ReadOptions struct {
 	SkipImages bool
 	Limits     PackageLimits
 }
+
+// Clean text decoded from non-XML sources before it enters the model.
+func cleanText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 32 && r != 9 && r != 10 && r != 13 || r == 0xfffe || r == 0xffff {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 type docInput struct {
 	t        *Template
 	skip     bool

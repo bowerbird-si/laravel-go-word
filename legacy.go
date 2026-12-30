@@ -8,6 +8,7 @@ import (
 	"golang.org/x/text/encoding/charmap"
 	"io"
 	"sort"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -103,7 +104,8 @@ func ReadDOC(data []byte) (*Document, error) {
 		return nil, errBadDoc
 	}
 	size := 1 << h.u16(30)
-	if len(data)%size != 0 {
+	data = data[:len(data)/size*size]
+	if len(data) < size {
 		return nil, errBadDoc
 	}
 	sectors := len(data)/size - 1
@@ -128,10 +130,11 @@ func ReadDOC(data []byte) (*Document, error) {
 		if e != nil {
 			return nil, e
 		}
-		if entry.Name != "WordDocument" && entry.Name != "0Table" && entry.Name != "1Table" {
+		name := strings.ToLower(entry.Name)
+		if len(entry.Path) != 0 || name != "worddocument" && name != "0table" && name != "1table" {
 			continue
 		}
-		if _, ok := parts[entry.Name]; ok || entry.Size < 0 || entry.Size > int64(len(data)) {
+		if _, ok := parts[name]; ok || entry.Size < 0 || entry.Size > int64(len(data)) {
 			return nil, errBadDoc
 		}
 		buf, e := io.ReadAll(io.LimitReader(entry, entry.Size+1))
@@ -141,19 +144,22 @@ func ReadDOC(data []byte) (*Document, error) {
 		if int64(len(buf)) != entry.Size {
 			return nil, errBadDoc
 		}
-		parts[entry.Name] = buf
+		parts[name] = buf
 	}
-	word := parts["WordDocument"]
-	if len(word) < 426 || word.u16(0) != 0xa5ec || word.u16(2) < 0xc1 {
+	word := parts["worddocument"]
+	if len(word) >= 4 && (word.u16(0) == 0xa5dc || word.u16(2) < 0xc1) {
+		return nil, errors.New("word: Word 6/95 is unsupported")
+	}
+	if len(word) < 426 || word.u16(0) != 0xa5ec {
 		return nil, errBadDoc
 	}
 	flags := word.u16(10)
 	if flags&0x8100 != 0 {
 		return nil, errors.New("word: encrypted document")
 	}
-	table := parts["0Table"]
+	table := parts["0table"]
 	if flags&0x200 != 0 {
-		table = parts["1Table"]
+		table = parts["1table"]
 	}
 	end := word.u32(76)
 	if end < 0 || end > len(word) {
@@ -190,6 +196,8 @@ func ReadDOC(data []byte) (*Document, error) {
 	var p *Paragraph
 	var line []uint16
 	weight := false
+	var fields []bool
+	hidden := 0
 	nodes := 0
 	flush := func() {
 		if len(line) == 0 {
@@ -199,7 +207,7 @@ func ReadDOC(data []byte) (*Document, error) {
 		if weight {
 			f.Bold = new(true)
 		}
-		p.Push(string(utf16.Decode(line)), f)
+		p.Push(cleanText(string(utf16.Decode(line))), f)
 		line = line[:0]
 		nodes++
 	}
@@ -236,12 +244,48 @@ func ReadDOC(data []byte) (*Document, error) {
 			} else {
 				u = uint16(raw.u16(j * 2))
 			}
+			// MS-DOC 2.4.1. Field instructions may cross pieces or contain fields.
+			switch u {
+			case 19:
+				fields = append(fields, true)
+				hidden++
+				continue
+			case 20, 21:
+				if i := len(fields) - 1; i >= 0 {
+					if fields[i] {
+						hidden--
+						fields[i] = false
+					}
+					if u == 21 {
+						fields = fields[:i]
+					}
+				}
+				continue
+			case 7, 14:
+				u = 13
+			case 30:
+				u = 0x2011
+			case 31:
+				u = 0xad
+			}
+			if hidden > 0 {
+				continue
+			}
 			k := sort.Search(len(bold), func(k int) bool { return bold[k].end > pos })
 			on := k < len(bold) && bold[k].start <= pos
-			if u == 13 || on != weight {
+			if u >= 11 && u <= 13 || on != weight {
 				flush()
 				weight = on
-				if u == 13 {
+				if u == 11 {
+					p.LineBreak()
+					nodes++
+					continue
+				}
+				if u == 12 {
+					s.PageBreak()
+					nodes++
+				}
+				if u == 13 || u == 12 {
 					p = nil
 					continue
 				}
