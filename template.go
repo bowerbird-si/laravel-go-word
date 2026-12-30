@@ -18,6 +18,7 @@ type Template struct {
 	parts       map[string][]byte
 	stories     []string
 	left, right string
+	limits      PackageLimits
 }
 
 // Variable is an exact macro name and its occurrence count across stories.
@@ -44,6 +45,7 @@ func (l PackageLimits) unpack(data []byte) (map[string][]byte, error) {
 	parts := map[string][]byte{}
 	seen := map[string]bool{}
 	left := uint64(l.ExpandedBytes)
+	var nodes, rels int
 	for _, f := range z.File {
 		n := strings.TrimSuffix(f.Name, "/")
 		key := strings.ToLower(n)
@@ -75,6 +77,45 @@ func (l PackageLimits) unpack(data []byte) (map[string][]byte, error) {
 		}
 		if uint64(len(b)) != f.UncompressedSize64 {
 			return nil, errors.New("word: ZIP size mismatch")
+		}
+		if strings.HasSuffix(key, ".xml") || strings.HasSuffix(key, ".rels") {
+			depth := 0
+			e = walkXML(b, func(tok xml.Token, _, _ int) error {
+				switch v := tok.(type) {
+				case xml.StartElement:
+					depth++
+					nodes++
+					if depth > l.Depth {
+						return &LimitError{"depth", l.Depth}
+					}
+					if len(v.Attr) > l.Attributes {
+						return &LimitError{"attributes", l.Attributes}
+					}
+					if v.Name.Local == "Relationship" && strings.HasSuffix(key, ".rels") {
+						rels++
+						if rels > l.Relationships {
+							return &LimitError{"relationships", l.Relationships}
+						}
+					}
+				case xml.CharData:
+					if depth > 0 {
+						nodes++
+					}
+				case xml.EndElement:
+					depth--
+				}
+				if nodes > l.Nodes {
+					return &LimitError{"nodes", l.Nodes}
+				}
+				return nil
+			})
+			if e != nil {
+				return nil, e
+			}
+		} else if strings.HasPrefix(key, "word/media/") || strings.HasPrefix(key, "pictures/") {
+			if e = l.checkImage(b); e != nil {
+				return nil, e
+			}
 		}
 		parts[n] = b
 	}
@@ -108,8 +149,14 @@ func walkXML(b []byte, visit func(xml.Token, int, int) error) error {
 			}
 			depth++
 			nodes++
-			if depth > 128 || len(v.Attr) > 256 || nodes > 1000000 {
-				return errors.New("word: XML limit")
+			if depth > 128 {
+				return &LimitError{"depth", 128}
+			}
+			if len(v.Attr) > 256 {
+				return &LimitError{"attributes", 256}
+			}
+			if nodes > 1000000 {
+				return &LimitError{"nodes", 1000000}
 			}
 		case xml.EndElement:
 			depth--
@@ -138,7 +185,7 @@ func (l PackageLimits) openPackage(data []byte, repair bool) (*Template, error) 
 	if e != nil {
 		return nil, e
 	}
-	t := &Template{parts: parts, left: "${", right: "}"}
+	t := &Template{limits: l.effective(), parts: parts, left: "${", right: "}"}
 	var main string
 	var headers, footers []string
 	seen := map[string]bool{}
@@ -486,7 +533,13 @@ func (t *Template) SetValue(name, value string, limit int) error {
 }
 
 // Save returns the edited ZIP as a new byte slice.
-func (t *Template) Save() ([]byte, error) { return pack(t.parts) }
+func (t *Template) Save() ([]byte, error) {
+	data, e := pack(t.parts)
+	if e == nil && len(data) > t.limits.OutputBytes {
+		return nil, &LimitError{"output bytes", t.limits.OutputBytes}
+	}
+	return data, e
+}
 
 // SetValues applies ordered replacement pairs atomically. Later names see earlier values.
 func (t *Template) SetValues(values [][2]string) error {

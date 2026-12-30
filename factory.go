@@ -24,6 +24,12 @@ var ErrFormat = errors.New("word: unknown or unavailable format")
 
 // Read loads a document from a bounded stream.
 func (f Format) Read(src io.Reader) (*Document, error) {
+	return (PackageLimits{}).Read(f, src)
+}
+
+// Read applies caller-selected input budgets to a document stream.
+func (l PackageLimits) Read(f Format, src io.Reader) (*Document, error) {
+	l = l.effective()
 	switch f {
 	case "", Word2007, ODText, HTML, RTF, MsDoc:
 	default:
@@ -32,27 +38,27 @@ func (f Format) Read(src io.Reader) (*Document, error) {
 	if src == nil {
 		return nil, errors.New("word: missing input")
 	}
-	data, err := io.ReadAll(io.LimitReader(src, maxOutput+1))
+	data, err := io.ReadAll(io.LimitReader(src, int64(l.InputBytes)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxOutput {
-		return nil, ErrLimit
+	if len(data) > l.InputBytes {
+		return nil, &LimitError{"input bytes", l.InputBytes}
 	}
 	switch f {
 	case ODText:
-		return ReadODT(data)
+		return l.ReadODT(data)
 	case RTF:
-		return ReadRTF(data)
+		return l.ReadRTF(data)
 	case HTML:
 		if !utf8.Valid(data) {
 			return nil, errors.New("word: invalid HTML encoding")
 		}
-		return ReadHTML(string(data))
+		return (HTMLImport{}).ReadWithLimits(string(data), l)
 	case MsDoc:
 		return ReadDOC(data)
 	default:
-		return ReadDOCX(data)
+		return l.ReadDOCX(data)
 	}
 }
 
@@ -68,6 +74,7 @@ func (f Format) Open(path string) (*Document, error) {
 
 // Writer serializes the supplied document. Disk caching stages the completed file before delivery.
 type Writer struct {
+	Limits         PackageLimits
 	HTML           HTMLOptions
 	Format         Format
 	UseDiskCaching bool
@@ -102,6 +109,9 @@ func (w Writer) Write(dst io.Writer, d *Document) error {
 	}
 	if e != nil {
 		return e
+	}
+	if n := w.Limits.effective().OutputBytes; len(data) > n {
+		return &LimitError{"output bytes", n}
 	}
 	if !w.UseDiskCaching {
 		_, e = io.Copy(dst, bytes.NewReader(data))

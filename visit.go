@@ -20,6 +20,7 @@ func ReadHTML(src string) (*Document, error) { return (HTMLImport{}).Read(src) }
 
 type htmlInput struct {
 	options               HTMLImport
+	limits                PackageLimits
 	doc                   *Document
 	rules                 map[string]string
 	checks, budget, nodes int
@@ -53,14 +54,23 @@ func htmlContent(n *html.Node) string {
 
 // Read parses one document using application-supplied resources only.
 func (o HTMLImport) Read(source string) (*Document, error) {
-	if len(source) > 32<<20 || strings.Count(source, "<") > 500000 {
+	return o.ReadWithLimits(source, PackageLimits{})
+}
+
+// ReadWithLimits checks HTML input, traversal and image budgets.
+func (o HTMLImport) ReadWithLimits(source string, l PackageLimits) (*Document, error) {
+	l = l.effective()
+	if len(source) > l.InputBytes {
+		return nil, &LimitError{"input bytes", l.InputBytes}
+	}
+	if strings.Count(source, "<") > 500000 {
 		return nil, ErrLimit
 	}
 	root, e := html.Parse(strings.NewReader(source))
 	if e != nil {
 		return nil, e
 	}
-	h := &htmlInput{options: o, doc: new(Document), rules: make(map[string]string), budget: maxOutput, nodes: 1000000}
+	h := &htmlInput{options: o, doc: new(Document), rules: make(map[string]string), budget: maxOutput, nodes: l.Nodes, limits: l}
 	for n := range root.Descendants() {
 		if n.Type == html.ElementNode && n.Data == "style" {
 			for rule := range strings.SplitSeq(htmlContent(n), "}") {
@@ -142,7 +152,7 @@ func (h *htmlInput) image(n *html.Node, css string, p *Paragraph) error {
 			f.Float = v
 		}
 	}
-	pic, e := NewPicture(data, f)
+	pic, e := h.limits.NewPicture(data, f)
 	if e != nil {
 		return e
 	}
@@ -151,8 +161,14 @@ func (h *htmlInput) image(n *html.Node, css string, p *Paragraph) error {
 	return nil
 }
 func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font, depth int, list string, level uint8) error {
-	if depth > 128 || h.nodes <= 0 || len(n.Attr) > 256 {
-		return ErrLimit
+	if depth > h.limits.Depth {
+		return &LimitError{"depth", h.limits.Depth}
+	}
+	if h.nodes <= 0 {
+		return &LimitError{"nodes", h.limits.Nodes}
+	}
+	if len(n.Attr) > h.limits.Attributes {
+		return &LimitError{"attributes", h.limits.Attributes}
 	}
 	h.nodes--
 	ensure := func() *Paragraph {

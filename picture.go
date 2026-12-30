@@ -32,15 +32,21 @@ type Picture struct {
 
 // NewPicture checks the image dimensions and decodes the first frame.
 func NewPicture(raw []byte, frame Frame) (*Picture, error) {
-	if len(raw) > 16<<20 {
-		return nil, ErrLimit
+	return (PackageLimits{}).NewPicture(raw, frame)
+}
+
+// NewPicture checks the caller's budgets before decoding the first frame.
+func (l PackageLimits) NewPicture(raw []byte, frame Frame) (*Picture, error) {
+	l = l.effective()
+	if len(raw) > l.ImageBytes {
+		return nil, &LimitError{"image bytes", l.ImageBytes}
 	}
 	cfg, kind, e := image.DecodeConfig(bytes.NewReader(raw))
 	if e != nil || (kind != "png" && kind != "jpeg" && kind != "gif") {
 		return nil, errors.New("word: invalid image")
 	}
-	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 32000000/cfg.Height {
-		return nil, ErrLimit
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > l.Pixels/cfg.Height {
+		return nil, &LimitError{"pixels", l.Pixels}
 	}
 	if _, _, e = image.Decode(bytes.NewReader(raw)); e != nil {
 		return nil, e
@@ -159,4 +165,15 @@ func (m *markup) picture(p *Picture) {
 	m.add(` style="`)
 	m.frame(f)
 	m.format(`<v:imagedata r:id="%s" o:title=""/></v:shape></w:pict></w:r>`, id)
+}
+
+func (l PackageLimits) checkImage(data []byte) error {
+	if len(data) > l.ImageBytes {
+		return &LimitError{"image bytes", l.ImageBytes}
+	}
+	cfg, _, e := image.DecodeConfig(bytes.NewReader(data))
+	if e == nil && cfg.Height > 0 && cfg.Width > l.Pixels/cfg.Height {
+		return &LimitError{"pixels", l.Pixels}
+	}
+	return nil
 }

@@ -66,9 +66,15 @@ func codepage(n int) *charmap.Charmap {
 
 // ReadRTF imports scoped RTF text and formatting, including Unicode fallback counts.
 func ReadRTF(data []byte) (*Document, error) {
+	return (PackageLimits{}).ReadRTF(data)
+}
+
+// ReadRTF applies input and group-depth limits.
+func (l PackageLimits) ReadRTF(data []byte) (*Document, error) {
+	l = l.effective()
 	bad := errors.New("word: invalid RTF")
-	if len(data) > 32<<20 {
-		return nil, ErrLimit
+	if len(data) > l.InputBytes {
+		return nil, &LimitError{"input bytes", l.InputBytes}
 	}
 	if !bytesPrefix(data, `{\rtf1`) {
 		if utf8.Valid(data) && !strings.ContainsAny(string(data), "{}\\\x00") {
@@ -137,8 +143,8 @@ func ReadRTF(data []byte) (*Document, error) {
 		}
 		switch c {
 		case '{':
-			if len(stack) >= 128 {
-				return nil, bad
+			if len(stack) >= l.Depth {
+				return nil, &LimitError{"depth", l.Depth}
 			}
 			flush()
 			skip = 0
