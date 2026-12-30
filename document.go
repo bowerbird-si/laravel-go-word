@@ -1,28 +1,80 @@
 package word
+
 // Document owns PhpWord sections and named fonts. Its zero value is empty.
-type Document struct{
- Sections []*Section
- Fonts []NamedFont
+type Document struct {
+	Sections []*Section
+	Fonts    []NamedFont
 }
+
 // NamedFont is an addFontStyle registration.
-type NamedFont struct{Name string;Font Font}
+type NamedFont struct {
+	Name string
+	Font Font
+}
+
 // Font registers a style once and returns its one-based index.
-func(d *Document)Font(name string,f Font)int{for i,x:=range d.Fonts{if x.Name==name{return i+1}};d.Fonts=append(d.Fonts,NamedFont{name,f});return len(d.Fonts)}
+func (d *Document) Font(name string, f Font) int {
+	for i, x := range d.Fonts {
+		if x.Name == name {
+			return i + 1
+		}
+	}
+	d.Fonts = append(d.Fonts, NamedFont{name, f})
+	return len(d.Fonts)
+}
+
 // Page is the section layout in twips. Margins run clockwise from the top.
-type Page struct{Width,Height uint32;Margins [4]uint32;Columns uint16;Gap uint32}
+type Page struct {
+	Width, Height uint32
+	Margins       [4]uint32
+	Columns       uint16
+	Gap           uint32
+}
+
 // Section contains a page layout and the three default stories.
-type Section struct{Page Page;Paragraphs,Header,Footer []*Paragraph}
+type Section struct {
+	Page                       Page
+	Paragraphs, Header, Footer []*Paragraph
+}
+
 // Section appends a portrait A4 section as in addSection. For example, d.Section().Text("Hi").
-func(d *Document)Section()*Section{s:=&Section{Page:Page{11906,16838,[4]uint32{1440,1440,1440,1440},1,720}};d.Sections=append(d.Sections,s);return s}
+func (d *Document) Section() *Section {
+	s := &Section{Page: Page{11906, 16838, [4]uint32{1440, 1440, 1440, 1440}, 1, 720}}
+	d.Sections = append(d.Sections, s)
+	return s
+}
+
 // Paragraph creates a TextRun for inline content.
-func(s *Section)Paragraph()*Paragraph{p:=new(Paragraph);s.Paragraphs=append(s.Paragraphs,p);return p}
+func (s *Section) Paragraph() *Paragraph {
+	p := new(Paragraph)
+	s.Paragraphs = append(s.Paragraphs, p)
+	return p
+}
+
 // Text adds a standalone paragraph as in addText.
-func(s *Section)Text(text string)*Paragraph{return s.Paragraph().Push(text,Font{})}
+func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text, Font{}) }
+
 // Paragraph groups styled runs under an optional paragraph style.
-type Paragraph struct{Style string;Runs []Run}
+type Paragraph struct {
+	Style string
+	Runs  []Run
+}
+
 // Push appends inline text, for example p.Push("Hi", Font{Bold:new(true)}).
-func(p *Paragraph)Push(text string,font Font)*Paragraph{p.Runs=append(p.Runs,Run{text,font});return p}
+func (p *Paragraph) Push(text string, font Font) *Paragraph {
+	p.Runs = append(p.Runs, Run{text, font})
+	return p
+}
+
 // Run holds literal Unicode text and its formatting.
-type Run struct{Text string;Font Font}
+type Run struct {
+	Text string
+	Font Font
+}
+
 // Font applies character properties. Nil switches inherit the enclosing style.
-type Font struct{Style,Name,Colour,Underline string;Size float64;Bold,Italic,Strike *bool}
+type Font struct {
+	Style, Name, Colour, Underline string
+	Size                           float64
+	Bold, Italic, Strike           *bool
+}

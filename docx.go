@@ -1,0 +1,264 @@
+package word
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+const maxOutput = 128 << 20
+
+// ErrLimit signals a document exceeding a resource budget.
+var ErrLimit = errors.New("word: output exceeds 128 MiB")
+
+type markup struct {
+	strings.Builder
+	err error
+}
+
+func (m *markup) add(s string) {
+	if m.err != nil {
+		return
+	}
+	if len(s) > maxOutput-m.Len() {
+		m.err = ErrLimit
+		return
+	}
+	m.WriteString(s)
+}
+func (m *markup) format(f string, args ...any) {
+	if m.err == nil {
+		m.add(fmt.Sprintf(f, args...))
+	}
+}
+func (m *markup) literal(s string) {
+	if m.err != nil {
+		return
+	}
+	if len(s) > maxOutput-m.Len() {
+		m.err = ErrLimit
+		return
+	}
+	if !utf8.ValidString(s) {
+		m.err = errors.New("word: invalid UTF-8")
+		return
+	}
+	for _, r := range s {
+		if r < 32 && r != 9 && r != 10 && r != 13 || r == 0xfffe || r == 0xffff {
+			m.err = errors.New("word: invalid XML character")
+			return
+		}
+	}
+	var b bytes.Buffer
+	for len(s) > 0 {
+		end := min(len(s), 4096)
+		for end < len(s) && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		b.Reset()
+		if e := xml.EscapeText(&b, []byte(s[:end])); e != nil {
+			m.err = e
+			return
+		}
+		m.add(b.String())
+		if m.err != nil {
+			return
+		}
+		s = s[end:]
+	}
+}
+func (m *markup) property(tag, value string) {
+	if value != "" {
+		m.add("<w:" + tag + " w:val=\"")
+		m.literal(value)
+		m.add("\"/>")
+	}
+}
+func (m *markup) font(f Font) {
+	m.add("<w:rPr>")
+	m.property("rStyle", f.Style)
+	if f.Name != "" {
+		m.add("<w:rFonts")
+		for _, n := range []string{"ascii", "hAnsi", "eastAsia", "cs"} {
+			m.add(" w:" + n + "=\"")
+			m.literal(f.Name)
+			m.add("\"")
+		}
+		m.add("/>")
+	}
+	for _, p := range []struct {
+		k string
+		v *bool
+	}{{"b", f.Bold}, {"bCs", f.Bold}, {"i", f.Italic}, {"iCs", f.Italic}, {"strike", f.Strike}} {
+		if p.v != nil {
+			v := "0"
+			if *p.v {
+				v = "1"
+			}
+			m.property(p.k, v)
+		}
+	}
+	m.property("color", f.Colour)
+	if f.Size != 0 {
+		if f.Size < 0.5 || f.Size > 819 || math.IsNaN(f.Size) {
+			m.err = errors.New("word: invalid font size")
+			return
+		}
+		n := fmt.Sprint(math.Round(f.Size * 2))
+		m.property("sz", n)
+		m.property("szCs", n)
+	}
+	m.property("u", f.Underline)
+	m.add("</w:rPr>")
+}
+func (m *markup) paragraphs(ps []*Paragraph) {
+	for _, p := range ps {
+		if m.err != nil {
+			return
+		}
+		if p == nil {
+			m.err = errors.New("word: nil paragraph")
+			return
+		}
+		m.add("<w:p><w:pPr>")
+		m.property("pStyle", p.Style)
+		m.add("</w:pPr>")
+		for _, r := range p.Runs {
+			m.add("<w:r>")
+			m.font(r.Font)
+			m.add(`<w:t xml:space="preserve">`)
+			m.literal(r.Text)
+			m.add("</w:t></w:r>")
+			if m.err != nil {
+				return
+			}
+		}
+		m.add("</w:p>")
+	}
+}
+func relationship(id, kind, target string) string {
+	return fmt.Sprintf(`<Relationship Id="%s" Type="%s/%s" Target="%s"/>`, id, relNS, kind, target)
+}
+
+// DOCX serializes a Word2007 package in memory. For example, data, err := doc.DOCX().
+func (d *Document) DOCX() ([]byte, error) {
+	parts := map[string][]byte{"_rels/.rels": []byte(relsStart + relationship("doc", "officeDocument", "word/document.xml") + "</Relationships>")}
+	var body, styles, types, rels markup
+	body.add(docStart)
+	types.add(typesStart)
+	rels.add(relsStart + relationship("styles", "styles", "styles.xml"))
+	styles.add(stylesStart)
+	for _, f := range d.Fonts {
+		styles.add(`<w:style w:type="character" w:styleId="`)
+		styles.literal(f.Name)
+		styles.add(`">`)
+		styles.property("name", f.Name)
+		styles.font(f.Font)
+		styles.add("</w:style>")
+	}
+	styles.add("</w:styles>")
+	if styles.err != nil {
+		return nil, styles.err
+	}
+	parts["word/styles.xml"] = []byte(styles.String())
+	total := styles.Len()
+	for i, s := range d.Sections {
+		if s == nil {
+			return nil, errors.New("word: nil section")
+		}
+		body.paragraphs(s.Paragraphs)
+		if i+1 < len(d.Sections) {
+			body.add("<w:p><w:pPr>")
+		}
+		body.add("<w:sectPr>")
+		for _, story := range []struct {
+			kind, root string
+			ps         []*Paragraph
+		}{{"header", "hdr", s.Header}, {"footer", "ftr", s.Footer}} {
+			if len(story.ps) == 0 {
+				continue
+			}
+			if len(parts) >= 4093 {
+				return nil, errors.New("word: too many stories")
+			}
+			id := fmt.Sprintf("%s%d", story.kind, i+1)
+			name := id + ".xml"
+			var x markup
+			x.format(`<w:%s xmlns:w="%s">`, story.root, wordNS)
+			x.paragraphs(story.ps)
+			x.format("</w:%s>", story.root)
+			if x.err != nil {
+				return nil, x.err
+			}
+			total += x.Len()
+			if total > maxOutput {
+				return nil, ErrLimit
+			}
+			parts["word/"+name] = []byte(x.String())
+			rels.add(relationship(id, story.kind, name))
+			types.format(`<Override PartName="/word/%s" ContentType="%s%s+xml"/>`, name, contentType, story.kind)
+			body.format(`<w:%sReference w:type="default" r:id="%s"/>`, story.kind, id)
+		}
+		p := s.Page
+		if p.Width == 0 || p.Height == 0 || p.Columns == 0 {
+			return nil, errors.New("word: invalid page layout")
+		}
+		orientation := "portrait"
+		if p.Width > p.Height {
+			orientation = "landscape"
+		}
+		body.format(`<w:pgSz w:w="%d" w:h="%d" w:orient="%s"/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:num="%d" w:space="%d"/></w:sectPr>`, p.Width, p.Height, orientation, p.Margins[0], p.Margins[1], p.Margins[2], p.Margins[3], p.Columns, p.Gap)
+		if i+1 < len(d.Sections) {
+			body.add("</w:pPr></w:p>")
+		}
+		if body.err != nil {
+			return nil, body.err
+		}
+	}
+	body.add("</w:body></w:document>")
+	types.add("</Types>")
+	rels.add("</Relationships>")
+	for name, m := range map[string]*markup{"word/document.xml": &body, "[Content_Types].xml": &types, "word/_rels/document.xml.rels": &rels} {
+		if m.err != nil {
+			return nil, m.err
+		}
+		parts[name] = []byte(m.String())
+	}
+	return pack(parts)
+}
+func pack(parts map[string][]byte) ([]byte, error) {
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	keys := make([]string, 0, len(parts))
+	left := maxOutput
+	for name, data := range parts {
+		if len(data) > left {
+			return nil, ErrLimit
+		}
+		left -= len(data)
+		keys = append(keys, name)
+	}
+	sort.Strings(keys)
+	for _, name := range keys {
+		w, e := z.Create(name)
+		if e != nil {
+			return nil, e
+		}
+		if _, e = w.Write(parts[name]); e != nil {
+			return nil, e
+		}
+	}
+	if e := z.Close(); e != nil {
+		return nil, e
+	}
+	if buf.Len() > maxOutput {
+		return nil, ErrLimit
+	}
+	return buf.Bytes(), nil
+}
