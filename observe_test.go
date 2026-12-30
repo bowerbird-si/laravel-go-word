@@ -23,6 +23,13 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	Rows [][]struct {
+		Width   uint32
+		Span    uint16
+		Merge   string
+		Content []recipePara
+	}
+	Border  *uint16
 	Runs    [][]any
 	Chart   []any
 	Formula [][]any
@@ -47,6 +54,16 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
 		p := new(Paragraph)
+		if v.Rows != nil {
+			p.Table = &Table{Border: v.Border}
+			for _, row := range v.Rows {
+				var cells []Cell
+				for _, c := range row {
+					cells = append(cells, Cell{Width: c.Width, Span: c.Span, Merge: c.Merge, Content: paragraphsFrom(c.Content)})
+				}
+				p.Table.Rows = append(p.Table.Rows, cells)
+			}
+		}
 		for _, r := range v.Runs {
 			f, _ := r[1].(map[string]any)
 			size, _ := f["size"].(float64)
@@ -157,6 +174,14 @@ func observe(v recipe) (map[string]any, error) {
 			switch op[0] {
 			case "setValue":
 				e = t.SetValue(key, str(op[2]), numberArg(op[3], -1))
+			case "cloneRow":
+				e = t.CloneRow(key, numberArg(op[2], 1))
+			case "deleteRow":
+				e = t.DeleteRow(key)
+			case "setComplexValue":
+				e = t.SetRich(key, str(op[2]), Font{Bold: new(true)})
+			case "setComplexBlock":
+				e = t.SetTable(key, Table{Rows: [][]Cell{{TextCell(1200, str(op[2]))}}})
 			case "cloneBlock":
 				if op[3] != false {
 					e = t.CloneBlock(key, numberArg(op[2], 1), op[4] == true)
