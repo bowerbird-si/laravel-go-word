@@ -9,6 +9,7 @@ import (
 
 // Settings holds document-local editing and display preferences.
 type Settings struct {
+	verifier                                                                                                                                            string
 	Zoom                                                                                                                                                uint16
 	ZoomMode                                                                                                                                            string
 	MirrorMargins, AutoHyphenation, DoNotHyphenateCaps                                                                                                  *bool
@@ -61,7 +62,7 @@ func (s Settings) xml(editing string) ([]byte, error) {
 	switch editing {
 	case "":
 	case "none", "comments", "readOnly", "forms", "trackedChanges":
-		x.format(`<w:documentProtection w:edit="%s" w:enforcement="1"/>`, editing)
+		x.format(`<w:documentProtection w:edit="%s" w:enforcement="1"%s/>`, editing, s.verifier)
 	default:
 		return nil, errors.New("word: invalid editing mode")
 	}

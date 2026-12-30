@@ -29,16 +29,21 @@ type recipe struct {
 	Helper         []any
 	Config         Settings
 	Editing        string
-	StoryVariant   string
-	Info           Properties
-	Custom         [][]any
-	Inspect        []string
-	Numbering      []Numbering
-	Check          bool
-	Source         string
-	Extract        bool
-	Image          string
-	Sections       []struct {
+	Protection     struct {
+		Salt      *string
+		Password  string
+		SpinCount uint32
+	}
+	StoryVariant string
+	Info         Properties
+	Custom       [][]any
+	Inspect      []string
+	Numbering    []Numbering
+	Check        bool
+	Source       string
+	Extract      bool
+	Image        string
+	Sections     []struct {
 		Body, Header, Footer, FirstHeader, FirstFooter, EvenHeader, EvenFooter []recipePara
 		Page                                                                   struct {
 			BorderColor                                                                                                                               string
@@ -327,6 +332,13 @@ func observe(v recipe) (map[string]any, error) {
 		return map[string]any{"helper": result}, nil
 	}
 	d := &Document{Defaults: v.Base, Normal: v.Normal, Settings: v.Config, Editing: v.Editing, Numbering: v.Numbering, Properties: v.Info}
+	var salt []byte
+	if v.Protection.Salt != nil {
+		salt = []byte(*v.Protection.Salt)
+	}
+	if err := d.Settings.SetEditingPassword(v.Protection.Password, salt, v.Protection.SpinCount); err != nil {
+		return nil, err
+	}
 	for _, v := range v.Named {
 		d.RegisterStyle(v)
 	}
@@ -622,7 +634,7 @@ func TestObserve(t *testing.T) {
 			case "word: invalid language", "word: invalid vertical alignment", "word: invalid orientation", "word: unknown paper size":
 				kind = "InvalidArgumentException"
 			}
-			if e.Error() == "word: invalid control" || e.Error() == "word: invalid instruction" || e.Error() == "word: invalid zoom" || e.Error() == "word: invalid editing mode" || e.Error() == "word: invalid shading pattern" {
+			if e.Error() == "word: invalid control" || e.Error() == "word: invalid instruction" || e.Error() == "word: invalid zoom" || e.Error() == "word: invalid protection options" || e.Error() == "word: invalid editing mode" || e.Error() == "word: invalid shading pattern" {
 				kind = "InvalidArgumentException"
 			}
 			if e.Error() == "word: invalid story type" || e.Error() == "word: no matching table row" {
