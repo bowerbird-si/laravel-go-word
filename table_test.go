@@ -1,6 +1,9 @@
 package word
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
 
 func TestRows(t *testing.T) {
 	var d Document
@@ -12,6 +15,9 @@ func TestRows(t *testing.T) {
 	w, e := OpenTemplate(b)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if !bytes.Contains(w.parts[w.stories[0]], []byte("<w:tblPr/><w:tblGrid>")) {
+		t.Fatal("missing table properties")
 	}
 	if e = w.CloneRow("x", 3); e != nil {
 		t.Fatal(e)

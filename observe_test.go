@@ -223,6 +223,10 @@ func observe(v recipe) (map[string]any, error) {
 				} else if op[3] != false {
 					e = t.CloneBlock(key, numberArg(op[2], 1), op[4] == true)
 				}
+			case "replaceXmlBlock":
+				e = t.ReplaceXMLBlock(key, str(op[3]), str(op[2]))
+			case "replaceBlock":
+				e = t.ReplaceBlockXML(key, str(op[2]))
 			case "deleteBlock":
 				e = t.CloneBlock(key, 0, false)
 			default:

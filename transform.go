@@ -103,3 +103,37 @@ func finiteValue(value, marker string) (string, error) {
 	}
 	return out.String(), nil
 }
+
+// ReplaceXMLBlock replaces the nearest Word ancestor of a macro with trusted application XML.
+// Use an empty ancestor for a paragraph or a local name such as "r" or "tr".
+func (t *Template) ReplaceXMLBlock(name, ancestor, trustedXML string) error {
+	if ancestor == "" {
+		ancestor = "p"
+	}
+	data := t.parts[t.stories[0]]
+	list, e := elements(data)
+	if e != nil {
+		return e
+	}
+	nodes, e := spans(data)
+	if e != nil {
+		return e
+	}
+	marker := t.left + name + t.right
+	i := 0
+	for _, s := range nodes {
+		if !strings.Contains(s.text, marker) {
+			continue
+		}
+		for i+1 < len(list) && list[i+1].start <= s.start {
+			i++
+		}
+		for ; i >= 0; i = list[i].parent {
+			if list[i].kind == ancestor && list[i].end >= s.end {
+				return t.patchMain(patch{list[i].start, list[i].end, trustedXML})
+			}
+		}
+		return nil
+	}
+	return nil
+}

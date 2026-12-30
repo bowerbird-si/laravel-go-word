@@ -28,6 +28,9 @@ func (m *markup) table(t *Table) {
 	m.depth++
 	defer func() { m.depth-- }()
 	m.add("<w:tbl>")
+	if t.Border == nil {
+		m.add("<w:tblPr/>")
+	}
 	if t.Border != nil {
 		m.add("<w:tblPr><w:tblBorders>")
 		for _, k := range []string{"top", "left", "bottom", "right", "insideH", "insideV"} {

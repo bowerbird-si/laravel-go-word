@@ -42,3 +42,25 @@ func TestFiniteAndTransform(t *testing.T) {
 		t.Fatal(vars, e)
 	}
 }
+
+func TestReplaceXMLBlock(t *testing.T) {
+	var d Document
+	d.Section().Text("old ${x}")
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	tmpl, e := OpenTemplate(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = tmpl.ReplaceXMLBlock("x", "p", "<w:p>"); e == nil {
+		t.Fatal("unclosed paragraph")
+	}
+	if e = tmpl.ReplaceXMLBlock("x", "", "<w:p><w:r><w:t>Cloud</w:t></w:r></w:p>"); e != nil {
+		t.Fatal(e)
+	}
+	if !bytes.Contains(tmpl.parts[tmpl.stories[0]], []byte(">Cloud<")) {
+		t.Fatal("missing replacement")
+	}
+}
