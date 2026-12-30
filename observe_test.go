@@ -16,8 +16,10 @@ type recipe struct {
 	Sections []struct {
 		Body, Header, Footer []recipePara
 		Page                 struct {
-			PaperSize, Orientation string
-			ColsNum                uint16
+			PaperSize, Orientation                                                                                                                    string
+			MarginTop, MarginRight, MarginBottom, MarginLeft, HeaderHeight, FooterHeight, Gutter, ColsSpace, PageSizeW, PageSizeH, PageNumberingStart *uint32
+			VAlign, BreakType                                                                                                                         string
+			ColsNum                                                                                                                                   uint16
 		}
 	}
 	Import, Input             *string
@@ -132,14 +134,27 @@ func observe(v recipe) (map[string]any, error) {
 		s.Paragraphs = paragraphsFrom(sec.Body)
 		s.Header = paragraphsFrom(sec.Header)
 		s.Footer = paragraphsFrom(sec.Footer)
-		switch sec.Page.PaperSize {
-		case "A5":
-			s.Page.Width, s.Page.Height = 8391, 11906
-		case "Letter":
-			s.Page.Width, s.Page.Height = 12240, 15840
+		q := sec.Page
+		if q.PaperSize != "" {
+			if e := s.Page.Paper(q.PaperSize); e != nil {
+				return nil, e
+			}
 		}
-		if sec.Page.Orientation == "landscape" {
-			s.Page.Width, s.Page.Height = s.Page.Height, s.Page.Width
+		for i, v := range []*uint32{q.MarginTop, q.MarginRight, q.MarginBottom, q.MarginLeft} {
+			if v != nil {
+				s.Page.Margins[i] = *v
+			}
+		}
+		for k, v := range map[*uint32]*uint32{&s.Page.Gutter: q.Gutter, &s.Page.HeaderHeight: q.HeaderHeight, &s.Page.FooterHeight: q.FooterHeight, &s.Page.Width: q.PageSizeW, &s.Page.Height: q.PageSizeH, &s.Page.Gap: q.ColsSpace} {
+			if v != nil {
+				*k = *v
+			}
+		}
+		s.Page.Vertical = q.VAlign
+		s.Page.BreakType = q.BreakType
+		s.Page.NumberStart = q.PageNumberingStart
+		if q.Orientation != "" {
+			s.Page.Landscape(q.Orientation == "landscape")
 		}
 		if sec.Page.ColsNum > 0 {
 			s.Page.Columns = sec.Page.ColsNum

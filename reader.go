@@ -146,8 +146,23 @@ func (l PackageLimits) ReadDOCX(data []byte) (*Document, error) {
 					s.Page.Width = number(v, "w", s.Page.Width)
 					s.Page.Height = number(v, "h", s.Page.Height)
 				}
+			case "type":
+				if section && s != nil {
+					s.Page.BreakType = attr(v, "val")
+				}
+			case "vAlign":
+				if section && s != nil {
+					s.Page.Vertical = attr(v, "val")
+				}
+			case "pgNumType":
+				if section && s != nil && attr(v, "start") != "" {
+					s.Page.NumberStart = new(number(v, "start", 1))
+				}
 			case "pgMar":
 				if section && s != nil {
+					s.Page.HeaderHeight = number(v, "header", 720)
+					s.Page.FooterHeight = number(v, "footer", 720)
+					s.Page.Gutter = number(v, "gutter", 0)
 					for i, k := range []string{"top", "right", "bottom", "left"} {
 						s.Page.Margins[i] = number(v, k, 1440)
 					}

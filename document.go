@@ -26,10 +26,13 @@ func (d *Document) Font(name string, f Font) int {
 
 // Page is the section layout in twips. Margins run clockwise from the top.
 type Page struct {
-	Width, Height uint32
-	Margins       [4]uint32
-	Columns       uint16
-	Gap           uint32
+	Gutter, HeaderHeight, FooterHeight uint32
+	BreakType, Vertical                string
+	NumberStart                        *uint32
+	Width, Height                      uint32
+	Margins                            [4]uint32
+	Columns                            uint16
+	Gap                                uint32
 }
 
 // Section contains a page layout and the three default stories.
@@ -40,7 +43,7 @@ type Section struct {
 
 // Section appends a portrait A4 section as in addSection. For example, d.Section().Text("Hi").
 func (d *Document) Section() *Section {
-	s := &Section{Page: Page{11906, 16838, [4]uint32{1440, 1440, 1440, 1440}, 1, 720}}
+	s := &Section{Page: Page{Width: 11906, Height: 16838, Margins: [4]uint32{1440, 1440, 1440, 1440}, Columns: 1, Gap: 720, HeaderHeight: 720, FooterHeight: 720}}
 	d.Sections = append(d.Sections, s)
 	return s
 }

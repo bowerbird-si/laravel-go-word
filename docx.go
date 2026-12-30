@@ -290,7 +290,20 @@ func (d *Document) DOCX() ([]byte, error) {
 		if p.Width > p.Height {
 			orientation = "landscape"
 		}
-		body.format(`<w:pgSz w:w="%d" w:h="%d" w:orient="%s"/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:num="%d" w:space="%d"/></w:sectPr>`, p.Width, p.Height, orientation, p.Margins[0], p.Margins[1], p.Margins[2], p.Margins[3], p.Columns, p.Gap)
+		switch p.BreakType {
+		case "nextPage", "continuous", "nextColumn", "evenPage", "oddPage":
+			body.property("type", p.BreakType)
+		}
+		body.format(`<w:pgSz w:w="%d" w:h="%d" w:orient="%s"/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="%d" w:footer="%d" w:gutter="%d"/>`, p.Width, p.Height, orientation, p.Margins[0], p.Margins[1], p.Margins[2], p.Margins[3], p.HeaderHeight, p.FooterHeight, p.Gutter)
+		if p.NumberStart != nil {
+			body.format(`<w:pgNumType w:start="%d"/>`, *p.NumberStart)
+		}
+		body.format(`<w:cols w:num="%d" w:space="%d"/>`, p.Columns, p.Gap)
+		switch p.Vertical {
+		case "top", "center", "both", "bottom":
+			body.property("vAlign", p.Vertical)
+		}
+		body.add("</w:sectPr>")
 		if i+1 < len(d.Sections) {
 			body.add("</w:pPr></w:p>")
 		}
