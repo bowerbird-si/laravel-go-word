@@ -7,7 +7,7 @@ import (
 
 func (t *Template) patchMain(edit patch) error {
 	key := t.stories[0]
-	data, e := apply(t.parts[key], []patch{edit})
+	data, e := applyLimit(t.parts[key], []patch{edit}, t.limits.EntryBytes)
 	if e != nil {
 		return e
 	}

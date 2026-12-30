@@ -85,7 +85,7 @@ func (t *Template) repeat(start, end, from, to, count int, index bool, els []*el
 	if count < 0 {
 		count = 0
 	}
-	if count > 1000000 || len(unit) > 0 && count > (32<<20-(len(data)-(end-start)))/len(unit) {
+	if count > 1000000 || len(unit) > 0 && count > (t.limits.EntryBytes-(len(data)-(end-start)))/len(unit) {
 		return ErrLimit
 	}
 	nodes := 0
@@ -133,7 +133,7 @@ func (t *Template) repeat(start, end, from, to, count int, index bool, els []*el
 	if len(unit) > 0 {
 		for i := 1; i <= count; i++ {
 			suffix := "#" + strconv.Itoa(i)
-			if len(unit)+len(positions)*len(suffix) > 32<<20-buf.Len() {
+			if len(unit)+len(positions)*len(suffix) > t.limits.EntryBytes-buf.Len() {
 				return ErrLimit
 			}
 			cursor := 0
@@ -145,7 +145,7 @@ func (t *Template) repeat(start, end, from, to, count int, index bool, els []*el
 			buf.Write(unit[cursor:])
 		}
 	}
-	if len(data)-end > 32<<20-buf.Len() {
+	if len(data)-end > t.limits.EntryBytes-buf.Len() {
 		return ErrLimit
 	}
 	buf.Write(data[end:])
@@ -226,7 +226,7 @@ func (t *Template) FillBlock(name string, rows []map[string]string) error {
 	}
 	data := t.parts[t.stories[0]]
 	unit := data[first.end:last.start]
-	if len(rows) > 1000000 || len(unit) > 0 && len(rows) > (32<<20)/len(unit) {
+	if len(rows) > 1000000 || len(unit) > 0 && len(rows) > (t.limits.EntryBytes)/len(unit) {
 		return ErrLimit
 	}
 	all, e := spans(data)
@@ -247,7 +247,7 @@ func (t *Template) FillBlock(name string, rows []map[string]string) error {
 		if e != nil {
 			return e
 		}
-		if len(b) > 32<<20-out.Len() {
+		if len(b) > t.limits.EntryBytes-out.Len() {
 			return ErrLimit
 		}
 		out.Write(b)

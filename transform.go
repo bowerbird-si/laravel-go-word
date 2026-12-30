@@ -26,7 +26,7 @@ func (t *Template) TransformStories(transform func([]byte) ([]byte, error)) erro
 			return e
 		}
 		left += len(src) - len(result)
-		if left < 0 || len(result) > 32<<20 {
+		if left < 0 || len(result) > t.limits.EntryBytes {
 			return ErrLimit
 		}
 		root := func(b []byte) (xml.Name, error) {
@@ -58,12 +58,12 @@ func (t *Template) TransformStories(transform func([]byte) ([]byte, error)) erro
 	return nil
 }
 
-func finiteValue(value, marker string) (string, error) {
+func finiteValue(limit int, value, marker string) (string, error) {
 	var out strings.Builder
 	for i := 0; i < len(value); {
 		c := value[i]
 		i++
-		if out.Len() >= 32<<20 {
+		if out.Len() >= limit {
 			return "", ErrLimit
 		}
 		if c != '$' && c != '\\' || i == len(value) {
@@ -95,7 +95,7 @@ func finiteValue(value, marker string) (string, error) {
 		}
 		i = j
 		if n == 0 {
-			if len(marker) > 32<<20-out.Len() {
+			if len(marker) > limit-out.Len() {
 				return "", ErrLimit
 			}
 			out.WriteString(marker)

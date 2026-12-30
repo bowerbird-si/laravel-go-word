@@ -16,21 +16,22 @@ func (e *LimitError) Error() string {
 }
 func (e *LimitError) Unwrap() error { return ErrLimit }
 
-// PackageLimits lowers package budgets. Nonpositive values keep the defaults.
-// Input and individual entries are capped at 32 MiB, total expansion at 128 MiB and entries at 4096.
+// PackageLimits configures package budgets. Nonpositive values keep the defaults.
+// Input and individual entries are capped at 128 MiB, total expansion at 512 MiB and entries at 16384.
 type PackageLimits struct {
 	InputBytes, EntryBytes, ExpandedBytes, Entries int
 	// Maximum nesting depth (ceiling 128).
 	Depth int
 	// Maximum attributes per element (ceiling 256).
 	Attributes int
-	// Maximum relationships per package (ceiling 100_000).
+	// Maximum relationships per package (ceiling 400_000).
 	Relationships int
-	// Maximum nodes (500,000 in XML and 150,000 in the document model).
-	Nodes int
-	// Maximum bytes per image (ceiling 16 << 20).
+	// Maximum nodes (one million XML nodes by default).
+	Nodes                      int
+	ModelNodes, DocumentPixels int
+	// Maximum bytes per image (ceiling 64 << 20).
 	ImageBytes int
-	// Maximum pixels per document (ceiling 32_000_000).
+	// Maximum pixels per image.
 	Pixels int
 	// Maximum serialized output bytes (ceiling 128 << 20).
 	OutputBytes int
@@ -45,7 +46,27 @@ func (l PackageLimits) effective() PackageLimits {
 		}
 		return min(n, ceiling)
 	}
-	return PackageLimits{capAt(l.InputBytes, 32<<20), capAt(l.EntryBytes, 32<<20), capAt(l.ExpandedBytes, 128<<20), capAt(l.Entries, 4096), capAt(l.Depth, 128), capAt(l.Attributes, 256), capAt(l.Relationships, 100_000), capAt(l.Nodes, 500_000), capAt(l.ImageBytes, 16<<20), capAt(l.Pixels, 32_000_000), capAt(l.OutputBytes, 128<<20), capAt(l.TextBytes, 32<<20)}
+	choose := func(v, d, m int) int {
+		if v <= 0 {
+			return d
+		}
+		return min(v, m)
+	}
+	l.InputBytes = choose(l.InputBytes, 32<<20, 128<<20)
+	l.EntryBytes = choose(l.EntryBytes, 32<<20, 128<<20)
+	l.ExpandedBytes = choose(l.ExpandedBytes, 128<<20, 512<<20)
+	l.Entries = choose(l.Entries, 4096, 16384)
+	l.Depth = capAt(l.Depth, 128)
+	l.Attributes = capAt(l.Attributes, 256)
+	l.Relationships = choose(l.Relationships, 100000, 400000)
+	l.Nodes = choose(l.Nodes, 1000000, 4000000)
+	l.ModelNodes = min(l.Nodes, choose(l.ModelNodes, 300000, 1000000))
+	l.ImageBytes = choose(l.ImageBytes, 16<<20, 64<<20)
+	l.Pixels = choose(l.Pixels, 50000000, 100000000)
+	l.DocumentPixels = choose(l.DocumentPixels, 250000000, 500000000)
+	l.OutputBytes = capAt(l.OutputBytes, 128<<20)
+	l.TextBytes = choose(l.TextBytes, 32<<20, 128<<20)
+	return l
 }
 
 // Count materialized objects separately from the package XML syntax.
@@ -57,12 +78,12 @@ type documentBudget struct {
 
 func newBudget(l PackageLimits) *documentBudget {
 	l = l.effective()
-	l.Nodes = min(l.Nodes, 150000)
+
 	return &documentBudget{limits: l, images: make(map[string]*Picture)}
 }
 func (b *documentBudget) charge(nodes, text int) error {
-	if nodes > b.limits.Nodes-b.nodes {
-		return &LimitError{"nodes", b.limits.Nodes}
+	if nodes > b.limits.ModelNodes-b.nodes {
+		return &LimitError{"model nodes", b.limits.ModelNodes}
 	}
 	if text > b.limits.TextBytes-b.text {
 		return &LimitError{"text bytes", b.limits.TextBytes}
@@ -72,16 +93,12 @@ func (b *documentBudget) charge(nodes, text int) error {
 	return nil
 }
 func (b *documentBudget) picture(raw []byte, frame Frame, optional bool) (*Picture, error) {
-	if e := b.charge(1, len(raw)); e != nil {
+	if e := b.charge(1, 0); e != nil {
 		return nil, e
 	}
 	pic, ok := b.images[string(raw)]
 	if !ok {
 		l := b.limits
-		if b.pixels >= l.Pixels {
-			return nil, &LimitError{"pixels", l.Pixels}
-		}
-		l.Pixels -= b.pixels
 		var e error
 		pic, e = l.NewPicture(raw, Frame{})
 		if e != nil {
@@ -89,16 +106,18 @@ func (b *documentBudget) picture(raw []byte, frame Frame, optional bool) (*Pictu
 				return nil, e
 			}
 		}
+		if pic != nil {
+			size := pic.width * pic.height
+			if size > l.DocumentPixels-b.pixels {
+				return nil, &LimitError{"document pixels", l.DocumentPixels}
+			}
+			b.pixels += size
+		}
 		b.images[string(raw)] = pic
 	}
 	if pic == nil {
 		return nil, nil
 	}
-	size := pic.width * pic.height
-	if size > b.limits.Pixels-b.pixels {
-		return nil, &LimitError{"pixels", b.limits.Pixels}
-	}
-	b.pixels += size
 	copy := *pic
 	copy.Frame = frame
 	return &copy, nil

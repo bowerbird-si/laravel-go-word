@@ -131,14 +131,29 @@ func (l PackageLimits) unpack(data []byte) (map[string][]byte, error) {
 			if e != nil {
 				return nil, e
 			}
-		} else if strings.HasPrefix(key, "word/media/") || strings.HasPrefix(key, "pictures/") {
-			if e = l.checkImage(b); e != nil {
-				return nil, e
-			}
 		}
 		parts[n] = b
 	}
+	if e := l.checkMedia(parts); e != nil {
+		return nil, e
+	}
 	return parts, nil
+}
+func (l PackageLimits) checkMedia(parts map[string][]byte) error {
+	pixels := 0
+	media := map[string]bool{}
+	for name, b := range parts {
+		key := strings.ToLower(name)
+		if strings.HasPrefix(key, "word/media/") || strings.HasPrefix(key, "pictures/") {
+			if !media[string(b)] {
+				media[string(b)] = true
+				if e := l.checkImage(b, &pixels); e != nil {
+					return e
+				}
+			}
+		}
+	}
+	return nil
 }
 func walkXML(b []byte, visit func(xml.Token, int, int) error) error {
 	bom := 0
@@ -178,8 +193,8 @@ func walkXML(b []byte, visit func(xml.Token, int, int) error) error {
 			if len(v.Attr) > 256 {
 				return &LimitError{"attributes", 256}
 			}
-			if nodes > 1000000 {
-				return &LimitError{"nodes", 1000000}
+			if nodes > 4000000 {
+				return &LimitError{"nodes", 4000000}
 			}
 		case xml.EndElement:
 			depth--
@@ -340,6 +355,9 @@ type patch struct {
 }
 
 func apply(data []byte, edits []patch) ([]byte, error) {
+	return applyLimit(data, edits, max(32<<20, len(data)))
+}
+func applyLimit(data []byte, edits []patch, limit int) ([]byte, error) {
 	if len(edits) == 0 {
 		return data, nil
 	}
@@ -349,14 +367,14 @@ func apply(data []byte, edits []patch) ([]byte, error) {
 		if p.start < pos || p.end < p.start || p.end > len(data) {
 			return nil, errors.New("word: overlapping edits")
 		}
-		if p.start-pos > 32<<20-b.Len() || len(p.value) > 32<<20-b.Len()-(p.start-pos) {
+		if p.start-pos > limit-b.Len() || len(p.value) > limit-b.Len()-(p.start-pos) {
 			return nil, ErrLimit
 		}
 		b.Write(data[pos:p.start])
 		b.WriteString(p.value)
 		pos = p.end
 	}
-	if len(data)-pos > 32<<20-b.Len() {
+	if len(data)-pos > limit-b.Len() {
 		return nil, ErrLimit
 	}
 	b.Write(data[pos:])
@@ -396,7 +414,7 @@ func (t *Template) scanNodes(data []byte, nodes []span, picture bool, visit func
 					return m.err
 				}
 				total += m.Len()
-				if total > 32<<20 {
+				if total > t.limits.EntryBytes {
 					return ErrLimit
 				}
 				edits = append(edits, patch{group[k].start, group[k].end, m.String()})
@@ -438,12 +456,12 @@ func (t *Template) scanNodes(data []byte, nodes []span, picture bool, visit func
 			changed = true
 			m.literal(group[k].text[cursor : a-base])
 			prefix := group[k].prefix
-			if len(val) > 32<<20 {
+			if len(val) > t.limits.EntryBytes {
 				return nil, ErrLimit
 			}
 			if picture {
 				m.format(`</%st>%s<%st xml:space="preserve">`, prefix, val, prefix)
-				if m.err != nil || m.Len() > 32<<20 {
+				if m.err != nil || m.Len() > t.limits.EntryBytes {
 					return nil, ErrLimit
 				}
 			} else {
@@ -457,7 +475,7 @@ func (t *Template) scanNodes(data []byte, nodes []span, picture bool, visit func
 					if m.err != nil {
 						return nil, m.err
 					}
-					if m.Len() > 32<<20 {
+					if m.Len() > t.limits.EntryBytes {
 						return nil, ErrLimit
 					}
 				}
@@ -476,7 +494,7 @@ func (t *Template) scanNodes(data []byte, nodes []span, picture bool, visit func
 			return nil, e
 		}
 	}
-	return apply(data, edits)
+	return applyLimit(data, edits, t.limits.EntryBytes)
 }
 
 // Variables returns TemplateProcessor counts in first-use order.
@@ -536,7 +554,7 @@ func (t *Template) SetValue(name, value string, limit int) error {
 	}
 	if limit > 0 {
 		var err error
-		value, err = finiteValue(value, t.left+name+t.right)
+		value, err = finiteValue(t.limits.EntryBytes, value, t.left+name+t.right)
 		if err != nil {
 			return err
 		}

@@ -190,7 +190,7 @@ func (t *Template) SetImage(name string, options ImageOptions, load func() ([]by
 			}
 			media[dir] = target
 			total += len(b)
-			if total > maxOutput {
+			if total > t.limits.ExpandedBytes {
 				return ErrLimit
 			}
 			next[dir+target] = bytes.Clone(b)
@@ -223,11 +223,17 @@ func (t *Template) SetImage(name string, options ImageOptions, load func() ([]by
 			return e
 		}
 	}
-	if len(next) > 4096 {
+	if e := t.limits.checkMedia(next); e != nil {
+		return e
+	}
+	if len(next) > t.limits.Entries {
 		return ErrLimit
 	}
-	left := maxOutput
+	left := t.limits.ExpandedBytes
 	for _, part := range next {
+		if len(part) > t.limits.EntryBytes {
+			return &LimitError{"entry bytes", t.limits.EntryBytes}
+		}
 		left -= len(part)
 		if left < 0 {
 			return ErrLimit

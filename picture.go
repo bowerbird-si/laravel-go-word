@@ -73,10 +73,11 @@ func (p *Picture) Dimensions() (float64, float64) {
 }
 
 type pictures struct {
-	parts map[string][]byte
-	types *markup
-	total *int
-	count int
+	targets map[string]string
+	parts   map[string][]byte
+	types   *markup
+	total   *int
+	count   int
 }
 
 func (m *markup) dimensions(f Frame) {
@@ -140,16 +141,23 @@ func (m *markup) picture(p *Picture) {
 		m.err = errors.New("word: picture needs an owning package")
 		return
 	}
-	if len(store.parts) >= 4092 || len(p.data) > maxOutput-*store.total {
-		m.err = ErrLimit
-		return
-	}
 	store.count++
 	id := fmt.Sprintf("picture%d", store.count)
-	target := "media/" + id + "." + p.kind
-	*store.total += len(p.data)
-	store.parts["word/"+target] = p.data
-	store.types.format(`<Override PartName="/word/%s" ContentType="image/%s"/>`, target, p.kind)
+	target := store.targets[string(p.data)]
+	if target == "" {
+		if len(store.parts) >= 4092 || len(p.data) > maxOutput-*store.total {
+			m.err = ErrLimit
+			return
+		}
+		target = "media/" + id + "." + p.kind
+		if store.targets == nil {
+			store.targets = make(map[string]string)
+		}
+		store.targets[string(p.data)] = target
+		*store.total += len(p.data)
+		store.parts["word/"+target] = p.data
+		store.types.format(`<Override PartName="/word/%s" ContentType="image/%s"/>`, target, p.kind)
+	}
 	m.rels.add(relationship(id, "image", target))
 	f := p.Frame
 	f.Width, f.Height = p.Dimensions()
@@ -167,13 +175,20 @@ func (m *markup) picture(p *Picture) {
 	m.format(`<v:imagedata r:id="%s" o:title=""/></v:shape></w:pict></w:r>`, id)
 }
 
-func (l PackageLimits) checkImage(data []byte) error {
+func (l PackageLimits) checkImage(data []byte, total *int) error {
 	if len(data) > l.ImageBytes {
 		return &LimitError{"image bytes", l.ImageBytes}
 	}
 	cfg, _, e := image.DecodeConfig(bytes.NewReader(data))
-	if e == nil && cfg.Height > 0 && cfg.Width > l.Pixels/cfg.Height {
-		return &LimitError{"pixels", l.Pixels}
+	if e == nil && cfg.Height > 0 {
+		if cfg.Width > l.Pixels/cfg.Height {
+			return &LimitError{"pixels", l.Pixels}
+		}
+		size := cfg.Width * cfg.Height
+		if size > l.DocumentPixels-*total {
+			return &LimitError{"document pixels", l.DocumentPixels}
+		}
+		*total += size
 	}
 	return nil
 }

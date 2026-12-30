@@ -127,7 +127,7 @@ func TestDocumentLimits(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = (PackageLimits{Pixels: 64}).ReadDOCX(b); !errors.Is(e, ErrLimit) {
+	if _, e = (PackageLimits{Pixels: 63}).ReadDOCX(b); !errors.Is(e, ErrLimit) {
 		t.Error(e)
 	}
 }
