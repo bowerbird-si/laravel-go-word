@@ -19,6 +19,7 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
+	markID     int
 	titles     map[uint8]string
 	rtl        bool
 	titleIndex int
@@ -162,6 +163,10 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			m.err = errors.New("word: nil paragraph")
 			return
 		}
+		if p.Ruby != nil {
+			m.ruby(p.Ruby)
+			continue
+		}
 		if p.Preserve != "" {
 			m.preserve(p.Preserve)
 			continue
@@ -196,6 +201,12 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 		if p.TextBox != nil {
 			m.textBox(p.TextBox)
 		}
+		if p.Form != nil {
+			m.form(p.Form)
+		}
+		if p.Control != nil {
+			m.control(p.Control)
+		}
 		m.formula(p.Formula)
 		if p.Chart != nil {
 			m.chartID++
@@ -206,6 +217,10 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 				m.add("<w:r><w:br/></w:r>")
 				continue
 			}
+			rev := ""
+			if r.Revision != nil {
+				rev = m.beginRevision(r.Revision)
+			}
 			if r.Link != nil {
 				m.hyperlink(*r.Link)
 			}
@@ -214,11 +229,18 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 				r.Font.RTL = r.Font.RTL || m.rtl
 				m.font(r.Font)
 			}
-			m.add(`<w:t xml:space="preserve">`)
+			tag := "t"
+			if rev == "del" {
+				tag = "delText"
+			}
+			m.add(`<w:` + tag + ` xml:space="preserve">`)
 			m.literal(r.Text)
-			m.add("</w:t></w:r>")
+			m.add("</w:" + tag + "></w:r>")
 			if r.Link != nil {
 				m.add("</w:hyperlink>")
+			}
+			if rev != "" {
+				m.add("</w:" + rev + ">")
 			}
 			if m.err != nil {
 				return

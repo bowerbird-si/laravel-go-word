@@ -49,6 +49,9 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	Form                 *FormField
+	Control              *Control
+	Ruby                 *Ruby
 	Style                string
 	Bookmark             string
 	Instruction          *Instruction
@@ -123,6 +126,9 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 				p.Table.Rows = append(p.Table.Rows, cells)
 			}
 		}
+		p.Form = v.Form
+		p.Control = v.Control
+		p.Ruby = v.Ruby
 		for _, r := range v.Runs {
 			f, _ := r[1].(map[string]any)
 			if target, ok := f["target"].(string); ok {
@@ -132,6 +138,11 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 			}
 			if f["break"] == true {
 				p.LineBreak()
+				continue
+			}
+			if op := str(f["change"]); op != "" {
+				p.Push(str(r[0]), Font{})
+				p.Runs[len(p.Runs)-1].Revision = &Revision{Author: "Editor", Date: "2000-01-01T00:00:00Z", Deleted: op == "DELETED"}
 				continue
 			}
 			size, _ := f["size"].(float64)
@@ -535,7 +546,7 @@ func TestObserve(t *testing.T) {
 			case "word: invalid language", "word: invalid vertical alignment", "word: invalid orientation", "word: unknown paper size":
 				kind = "InvalidArgumentException"
 			}
-			if e.Error() == "word: invalid instruction" || e.Error() == "word: invalid zoom" || e.Error() == "word: invalid editing mode" || e.Error() == "word: invalid shading pattern" {
+			if e.Error() == "word: invalid control" || e.Error() == "word: invalid instruction" || e.Error() == "word: invalid zoom" || e.Error() == "word: invalid editing mode" || e.Error() == "word: invalid shading pattern" {
 				kind = "InvalidArgumentException"
 			}
 			if e.Error() == "word: invalid story type" || e.Error() == "word: no matching table row" {

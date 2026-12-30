@@ -75,6 +75,9 @@ func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text,
 
 // Paragraph groups styled runs under an optional paragraph style.
 type Paragraph struct {
+	Form        *FormField
+	Control     *Control
+	Ruby        *Ruby
 	Instruction *Instruction
 	Bookmark    string
 	// Preserve embeds braced Word field instructions from trusted application text.
@@ -101,6 +104,7 @@ func (p *Paragraph) Push(text string, font Font) *Paragraph {
 
 // Run holds literal Unicode text and its formatting.
 type Run struct {
+	Revision  *Revision
 	Link      *Link
 	LineBreak bool
 	Text      string
