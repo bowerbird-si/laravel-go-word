@@ -11,6 +11,7 @@ import (
 
 type recipe struct {
 	Check    bool
+	Source   string
 	Extract  bool
 	Image    string
 	Sections []struct {
@@ -181,12 +182,18 @@ func observe(v recipe) (map[string]any, error) {
 	meta := map[string]any{}
 	var data []byte
 	switch {
+	case v.Source != "" && v.Template == nil:
+		data, e = os.ReadFile(v.Source)
 	case v.Binary != "":
 		data, e = os.ReadFile(v.Binary)
 	case v.Input != nil:
 		data = []byte(*v.Input)
 	case v.Template != nil:
-		data, e = d.DOCX()
+		if v.Source != "" {
+			data, e = os.ReadFile(v.Source)
+		} else {
+			data, e = d.DOCX()
+		}
 		if e != nil {
 			return nil, e
 		}
