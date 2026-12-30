@@ -17,9 +17,9 @@ func (m *markup) rtfText(s string) {
 		case '{', '}', '\\':
 			m.add("\\" + string(c))
 		case '\n':
-			m.add(`\line `)
+			m.add(`{\line}`)
 		case '\t':
-			m.add(`\tab `)
+			m.add(`{\tab}`)
 		default:
 			if c >= 32 && c <= 126 {
 				m.add(string(c))
@@ -30,62 +30,6 @@ func (m *markup) rtfText(s string) {
 			}
 		}
 	}
-}
-
-// RTF returns an ASCII RTF document with signed UTF-16 escapes.
-func (d *Document) RTF() (string, error) {
-	var m markup
-	m.add(`{\rtf1\ansi\ansicpg1252\uc1{\fonttbl{\f0 Arial;}}{\colortbl;}\deflang1036`)
-	for i, s := range d.Sections {
-		if s == nil {
-			return "", errors.New("word: nil section")
-		}
-		if i > 0 {
-			m.add(`\sect`)
-		}
-		p := s.Page
-		m.format(`\sectd\pgwsxn%d\pghsxn%d\margtsxn%d\margrsxn%d\margbsxn%d\marglsxn%d\headery720\footery720\guttersxn0`, p.Width, p.Height, p.Margins[0], p.Margins[1], p.Margins[2], p.Margins[3])
-		for _, para := range s.Paragraphs {
-			if para == nil {
-				return "", errors.New("word: nil paragraph")
-			}
-			m.add(`\pard\nowidctlpar`)
-			if len(para.Runs) > 1 {
-				m.add("{")
-			}
-			for _, r := range para.Runs {
-				m.add(`{\cf0\f0`)
-				f := r.Font
-				if f.Size > 0 && f.Size <= 819 {
-					m.format(`\fs%d`, int(f.Size*2))
-				}
-				if f.Bold != nil && *f.Bold {
-					m.add(`\b`)
-				}
-				if f.Italic != nil && *f.Italic {
-					m.add(`\i`)
-				}
-				if f.Strike != nil && *f.Strike {
-					m.add(`\strike`)
-				}
-				if f.Underline != "" {
-					m.add(`\ul`)
-				}
-				m.add(" ")
-				m.rtfText(r.Text)
-				m.add("}")
-			}
-			if len(para.Runs) > 1 {
-				m.add("}")
-			}
-			m.add(`\par`)
-		}
-	}
-	m.add("}")
-	if m.err != nil {
-		return "", m.err
-	}
-	return m.String(), nil
 }
 
 type rtfState struct {
