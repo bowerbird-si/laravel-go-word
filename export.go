@@ -201,7 +201,13 @@ func (m *htmlOutput) blocks(ps []*Paragraph, depth int) {
 				m.err = ErrLimit
 				return
 			}
-			m.format(`<img border="0" style="width:%gpx;height:%gpx" src="data:image/%s;base64,%s"/>`, w, h, pic.kind, base64.StdEncoding.EncodeToString(pic.data))
+			m.add(`<img border="0"`)
+			if pic.Alt != "" {
+				m.add(` alt="`)
+				m.literal(pic.Alt)
+				m.add(`"`)
+			}
+			m.format(` style="width:%gpx;height:%gpx" src="data:image/%s;base64,%s"/>`, w, h, pic.kind, base64.StdEncoding.EncodeToString(pic.data))
 		}
 		m.inline(p.Runs, false)
 		m.add("</" + tag + ">")
@@ -271,6 +277,8 @@ func (m *htmlOutput) inline(runs []Run, inNote bool) {
 		}
 		if f.RTL {
 			css = append(css, "direction:rtl")
+		} else if f.LTR {
+			css = append(css, "direction:ltr")
 		}
 		if f.Hidden {
 			css = append(css, "display:none")
@@ -295,7 +303,7 @@ func (m *htmlOutput) inline(runs []Run, inNote bool) {
 			m.literal(strings.Join(css, ";"))
 			m.add(`">`)
 		}
-		if r.Text == "" && len(css) > 0 {
+		if r.Text == "" && len(css) > 0 && len(runs) == 1 {
 			m.add("&#160;")
 		} else {
 			m.literal(r.Text)

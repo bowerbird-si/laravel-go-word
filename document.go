@@ -110,6 +110,7 @@ func (p *Paragraph) Push(text string, font Font) *Paragraph {
 
 // Run holds literal Unicode text and its formatting.
 type Run struct {
+	HTMLLink  bool
 	Note      *Note
 	Comment   *Comment
 	Revision  *Revision
@@ -123,6 +124,7 @@ type Run struct {
 type Font struct {
 	Lang                              string
 	Shading                           *Shading
+	LTR                               bool
 	RTL, Hidden, NoProof              bool
 	Scale, Spacing, Kerning, Position int16
 	Vertical, Highlight               string

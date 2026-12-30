@@ -193,7 +193,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 				continue
 			}
 		}
-		if p.Picture != nil && p.Picture.Watermark || len(p.Runs) == 1 && p.Runs[0].Link != nil && p.Style == "" && p.List == nil && reflect.DeepEqual(p.Format, ParagraphFormat{}) {
+		if p.Picture != nil && p.Picture.Watermark || len(p.Runs) == 1 && p.Runs[0].Link != nil && !p.Runs[0].HTMLLink && p.Style == "" && p.List == nil && reflect.DeepEqual(p.Format, ParagraphFormat{}) {
 			m.add("<w:p>")
 		} else if len(p.Formula) > 0 && p.Style == "" {
 			m.add("<w:p><w:r><w:rPr/></w:r>")
@@ -458,7 +458,7 @@ func (m *markup) run(r Run) {
 		m.hyperlink(*r.Link)
 	}
 	m.add("<w:r>")
-	if r.Link == nil || r.Font != (Font{}) {
+	if r.Link == nil || r.HTMLLink || r.Font != (Font{}) {
 		r.Font.RTL = r.Font.RTL || m.rtl
 		m.font(r.Font)
 	}

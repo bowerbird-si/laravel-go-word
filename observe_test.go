@@ -219,7 +219,7 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 					panic(err)
 				}
 			}
-			p.Push(text, Font{Style: str(f["style"]), Shading: shade, Lang: str(f["lang"]), RTL: f["rtl"] == true, Hidden: f["hidden"] == true, NoProof: f["noProof"] == true,
+			p.Push(text, Font{Style: str(f["style"]), Shading: shade, Lang: str(f["lang"]), LTR: f["rtl"] == false, RTL: f["rtl"] == true, Hidden: f["hidden"] == true, NoProof: f["noProof"] == true,
 				Scale: int16(numberArg(f["scale"], 0)), Spacing: int16(numberArg(f["spacing"], 0)), Position: int16(numberArg(f["position"], 0)), Kerning: int16(numberArg(f["kerning"], 0)),
 				Vertical: vertical, SmallCaps: small, AllCaps: all, Highlight: str(f["fgColor"]), DoubleStrike: f["doubleStrikethrough"] == true, Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Strike: boolean(f["strikethrough"]), Size: size, Name: str(f["name"]), Colour: str(f["color"]), Underline: str(f["underline"])})
 		}
@@ -367,7 +367,12 @@ func observe(v recipe) (map[string]any, error) {
 	}
 	var e error
 	if v.Import != nil {
-		d, e = ReadHTML(*v.Import)
+		d, e = HTMLImport{Resolve: func(src string) ([]byte, error) {
+			if src != "TILE" {
+				return nil, errors.New("image unavailable")
+			}
+			return os.ReadFile(v.Image)
+		}}.Read(*v.Import)
 		if e != nil {
 			return nil, e
 		}
@@ -603,6 +608,9 @@ func TestObserve(t *testing.T) {
 			}
 			if e.Error() == "word: unsupported Word expression" {
 				kind = "NotImplementedException"
+			}
+			if e.Error() == "word: inline checkbox" {
+				kind = "BadMethodCallException"
 			}
 			out = map[string]any{"error": kind}
 		}

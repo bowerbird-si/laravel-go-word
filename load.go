@@ -303,6 +303,10 @@ func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
 							if e != nil {
 								return e
 							}
+							pic.Alt = c.find("urn:schemas-microsoft-com:vml", "shape").get("", "alt")
+							if pic.Alt == "" {
+								pic.Alt = c.find("http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing", "docPr").get("", "descr")
+							}
 							p.Picture = pic
 						}
 						continue

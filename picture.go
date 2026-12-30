@@ -14,6 +14,7 @@ import (
 
 // Frame controls a picture or text box. Dimensions and offsets default to points.
 type Frame struct {
+	Float                                string
 	Width, Height, MarginLeft, MarginTop float64
 	Positioning, WrappingStyle           string
 	Pixels                               bool
@@ -21,6 +22,7 @@ type Frame struct {
 
 // Picture holds a snapshot of a raster image. Set Watermark for a header watermark.
 type Picture struct {
+	Alt string
 	Frame
 	Watermark     bool
 	data          []byte
@@ -94,7 +96,11 @@ func (m *markup) frame(f Frame) {
 		m.err = errors.New("word: invalid position")
 		return
 	}
-	m.add(" mso-position-horizontal:left; mso-position-vertical:top; mso-position-horizontal-relative:char; mso-position-vertical-relative:line;")
+	if f.Float == "left" || f.Float == "right" {
+		m.add(" mso-position-horizontal:" + f.Float + "; mso-position-vertical:top; mso-position-horizontal-relative:margin; mso-position-vertical-relative:line;")
+	} else {
+		m.add(" mso-position-horizontal:left; mso-position-vertical:top; mso-position-horizontal-relative:char; mso-position-vertical-relative:line;")
+	}
 	wrap := f.WrappingStyle
 	if wrap == "" {
 		wrap = "inline"
@@ -112,7 +118,9 @@ func (m *markup) frame(f Frame) {
 		return
 	}
 	m.add(`"><w10:wrap type="` + wrap + `"`)
-	if f.Positioning == "absolute" {
+	if f.Float == "left" || f.Float == "right" {
+		m.add(` anchorx="margin"`)
+	} else if f.Positioning == "absolute" {
 		m.add(` anchorx="page" anchory="page"`)
 	}
 	m.add("/>")
@@ -142,7 +150,13 @@ func (m *markup) picture(p *Picture) {
 	if p.Watermark {
 		f.Positioning = "absolute"
 	}
-	m.add(pictStart + `<v:shape type="#_x0000_t75" stroked="f" style="`)
+	m.add(pictStart + `<v:shape type="#_x0000_t75" stroked="f"`)
+	if p.Alt != "" {
+		m.add(` alt="`)
+		m.literal(p.Alt)
+		m.add(`"`)
+	}
+	m.add(` style="`)
 	m.frame(f)
 	m.format(`<v:imagedata r:id="%s" o:title=""/></v:shape></w:pict></w:r>`, id)
 }

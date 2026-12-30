@@ -12,6 +12,7 @@ type Table struct {
 
 // Cell holds a twip width, grid span, vertical merge marker and paragraph blocks.
 type Cell struct {
+	Percent bool
 	Format  CellFormat
 	Width   uint32
 	Span    uint16
@@ -54,7 +55,11 @@ func (m *markup) table(t *Table) {
 			if m.err != nil {
 				return
 			}
-			m.format(`<w:tc><w:tcPr><w:tcW w:w="%d" w:type="dxa"/>`, c.Width)
+			unit := "dxa"
+			if c.Percent {
+				unit = "pct"
+			}
+			m.format(`<w:tc><w:tcPr><w:tcW w:w="%d" w:type="%s"/>`, c.Width, unit)
 			if c.Span > 1 {
 				m.format(`<w:gridSpan w:val="%d"/>`, c.Span)
 			}

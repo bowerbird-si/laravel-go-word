@@ -20,6 +20,9 @@ func (l Link) destination() (string, error) {
 	if l.Target == "" || strings.ContainsAny(l.Target, "\r\n\t\\\x00") {
 		return "", errors.New("word: invalid link")
 	}
+	if l.Target == "#" {
+		return "#", nil
+	}
 	if l.Internal {
 		return "#" + l.Target, nil
 	}
