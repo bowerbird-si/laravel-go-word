@@ -80,6 +80,9 @@ func (t *Template) SetRich(name, text string, font Font) error {
 			}
 			run(text, true)
 			if after != "" {
+				if props == "<w:rPr></w:rPr>" || props == "<w:rPr/>" {
+					props = ""
+				}
 				run(after, false)
 			}
 			if m.err != nil {

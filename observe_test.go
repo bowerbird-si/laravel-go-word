@@ -2,11 +2,13 @@ package word
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -380,6 +382,16 @@ func observe(v recipe) (map[string]any, error) {
 				e = t.ReplaceBlockXML(key, str(op[2]))
 			case "deleteBlock":
 				_, e = t.CloneBlock(key, 0, false)
+			case "applyXslStyleSheet":
+				e = t.TransformStories(func(xml []byte) ([]byte, error) {
+					python := os.Getenv("WORD_XSLT_PYTHON")
+					if python == "" {
+						python = "python3"
+					}
+					cmd := exec.Command(python, os.Getenv("WORD_XSLT_ADAPTER"), key)
+					cmd.Stdin = bytes.NewReader(xml)
+					return cmd.Output()
+				})
 			default:
 				return map[string]any{"unsupported": true}, nil
 			}
