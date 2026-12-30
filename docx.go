@@ -130,7 +130,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 		m.add("<w:p><w:pPr>")
 		m.property("pStyle", p.Style)
 		m.add("</w:pPr>")
-        m.formula(p.Formula)
+		m.formula(p.Formula)
 		if p.Chart != nil {
 			m.chartID++
 			p.Chart.inline(m, m.chartID)
@@ -159,6 +159,16 @@ func (d *Document) DOCX() ([]byte, error) {
 	body.add(docStart)
 	types.add(typesStart)
 	rels.add(relsStart + relationship("styles", "styles", "styles.xml"))
+	if d.Editing != "" {
+		switch d.Editing {
+		case "none", "readOnly", "comments", "trackedChanges", "forms":
+		default:
+			return nil, errors.New("word: invalid editing mode")
+		}
+		rels.add(relationship("settings", "settings", "settings.xml"))
+		types.format(`<Override PartName="/word/settings.xml" ContentType="%ssettings+xml"/>`, contentType)
+		parts["word/settings.xml"] = []byte(fmt.Sprintf(`<w:settings xmlns:w="%s"><w:documentProtection w:edit="%s" w:enforcement="1"/></w:settings>`, wordNS, d.Editing))
+	}
 	styles.add(stylesStart)
 	for _, f := range d.Fonts {
 		styles.add(`<w:style w:type="character" w:styleId="`)

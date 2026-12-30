@@ -2,6 +2,7 @@ package word
 
 // Document owns PhpWord sections and named fonts. Its zero value is empty.
 type Document struct {
+	Editing  string // Advisory Word editing mode. No encryption.
 	Sections []*Section
 	Fonts    []NamedFont
 }
@@ -56,10 +57,10 @@ func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text,
 
 // Paragraph groups styled runs under an optional paragraph style.
 type Paragraph struct {
- Formula []Atom
-	Chart *Chart
-	Style string
-	Runs  []Run
+	Formula []Atom
+	Chart   *Chart
+	Style   string
+	Runs    []Run
 }
 
 // Push appends inline text, for example p.Push("Hi", Font{Bold:new(true)}).
