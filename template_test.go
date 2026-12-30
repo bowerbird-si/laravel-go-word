@@ -114,3 +114,22 @@ func TestScopedBlockValues(t *testing.T) {
 		t.Fatal(vars, e)
 	}
 }
+
+func TestRepairAtOpen(t *testing.T) {
+	var d Document
+	d.Section().Paragraph().Push("a $", Font{}).Push("{na", Font{Italic: new(true)}).Push("me} b", Font{})
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	tmpl, e := OpenTemplate(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = tmpl.SetRich("name", "Ridge", Font{Bold: new(true)}); e != nil {
+		t.Fatal(e)
+	}
+	if vars, e := tmpl.Variables(); e != nil || len(vars) != 0 {
+		t.Fatal(vars, e)
+	}
+}

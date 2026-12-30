@@ -18,3 +18,37 @@ func TestReadRuns(t *testing.T) {
 		t.Fatal(runs)
 	}
 }
+
+func TestRunFlags(t *testing.T) {
+	var d Document
+	d.Section().Paragraph().Push("Ink", Font{RTL: true, Hidden: true, NoProof: true, Position: -2, Scale: 125})
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	doc, e := ReadDOCX(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	f := doc.Sections[0].Paragraphs[0].Runs[0].Font
+	if !f.RTL || !f.Hidden || !f.NoProof || f.Position != -2 || f.Scale != 125 {
+		t.Fatal(f)
+	}
+}
+
+func TestExtractVariables(t *testing.T) {
+	var d Document
+	s := d.Section()
+	s.Paragraph().Push("${na", Font{}).Push("me}", Font{})
+	s.Text("${ a }")
+	s.Text("${a}")
+	s.Paragraph().Table = &Table{Rows: [][]Cell{{TextCell(900, "${cell}")}}}
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	names, e := ExtractVariables(b)
+	if e != nil || len(names) != 3 || names[0] != "name" || names[1] != "a" || names[2] != "a" {
+		t.Fatal(names, e)
+	}
+}

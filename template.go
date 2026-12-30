@@ -115,6 +115,9 @@ func walkXML(b []byte, visit func(xml.Token, int, int) error) error {
 
 // OpenTemplate loads DOCX bytes without extracting files or following links.
 func OpenTemplate(data []byte) (*Template, error) {
+	return openPackage(data, true)
+}
+func openPackage(data []byte, repair bool) (*Template, error) {
 	parts, e := unpack(data)
 	if e != nil {
 		return nil, e
@@ -164,6 +167,12 @@ func OpenTemplate(data []byte) (*Template, error) {
 	sort.Strings(footers)
 	t.stories = append(append([]string{main}, headers...), footers...)
 	for _, n := range t.stories {
+		if repair {
+			parts[n], e = repairMacros(parts[n])
+			if e != nil {
+				return nil, e
+			}
+		}
 		if _, e = spans(parts[n]); e != nil {
 			return nil, e
 		}
@@ -399,6 +408,13 @@ func (t *Template) SetValue(name, value string, limit int) error {
 	}
 	if limit < -1 {
 		return fmt.Errorf("word: invalid limit %d", limit)
+	}
+	if limit > 0 {
+		var err error
+		value, err = finiteValue(value, t.left+name+t.right)
+		if err != nil {
+			return err
+		}
 	}
 	next := map[string][]byte{}
 	left := maxOutput

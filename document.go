@@ -78,7 +78,12 @@ type Run struct {
 
 // Font applies character properties. Nil switches inherit the enclosing style.
 type Font struct {
-	Style, Name, Colour, Underline string
-	Size                           float64
-	Bold, Italic, Strike           *bool
+	RTL, Hidden, NoProof              bool
+	Scale, Spacing, Kerning, Position int16
+	Vertical, Highlight               string
+	DoubleStrike                      bool
+	SmallCaps, AllCaps                *bool
+	Style, Name, Colour, Underline    string
+	Size                              float64
+	Bold, Italic, Strike              *bool
 }

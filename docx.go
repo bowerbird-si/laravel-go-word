@@ -94,18 +94,6 @@ func (m *markup) font(f Font) {
 		}
 		m.add("/>")
 	}
-	for _, p := range []struct {
-		k string
-		v *bool
-	}{{"b", f.Bold}, {"bCs", f.Bold}, {"i", f.Italic}, {"iCs", f.Italic}, {"strike", f.Strike}} {
-		if p.v != nil {
-			v := "0"
-			if *p.v {
-				v = "1"
-			}
-			m.property(p.k, v)
-		}
-	}
 	m.property("color", f.Colour)
 	if f.Size != 0 {
 		if f.Size < 0.5 || f.Size > 819 || math.IsNaN(f.Size) {
@@ -116,7 +104,43 @@ func (m *markup) font(f Font) {
 		m.property("sz", n)
 		m.property("szCs", n)
 	}
-	m.property("u", f.Underline)
+	for _, p := range []struct {
+		k string
+		v *bool
+	}{{"b", f.Bold}, {"bCs", f.Bold}, {"i", f.Italic}, {"iCs", f.Italic}, {"strike", f.Strike}, {"smallCaps", f.SmallCaps}, {"caps", f.AllCaps}} {
+		if p.v != nil {
+			v := "0"
+			if *p.v {
+				v = "1"
+			}
+			m.property(p.k, v)
+		}
+	}
+	if f.Underline != "none" {
+		m.property("u", f.Underline)
+	}
+	if f.Hidden {
+		m.property("vanish", "1")
+	}
+	if f.NoProof {
+		m.property("noProof", "1")
+	}
+	if f.RTL {
+		m.add("<w:rtl/>")
+	}
+	if f.DoubleStrike {
+		m.property("dstrike", "1")
+	}
+	m.property("vertAlign", f.Vertical)
+	m.property("highlight", f.Highlight)
+	for _, pair := range []struct {
+		k string
+		v int
+	}{{"w", int(f.Scale)}, {"spacing", int(f.Spacing)}, {"kern", 2 * int(f.Kerning)}, {"position", int(f.Position)}} {
+		if pair.v != 0 {
+			m.property(pair.k, fmt.Sprint(pair.v))
+		}
+	}
 	m.add("</w:rPr>")
 }
 func (m *markup) paragraphs(ps []*Paragraph) {

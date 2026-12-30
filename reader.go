@@ -27,7 +27,32 @@ func number(s xml.StartElement, key string, def uint32) uint32 {
 func readFont(f *Font, s xml.StartElement) {
 	v := attr(s, "val")
 	on := v != "false" && v != "off" && v != "0"
+	n, _ := strconv.ParseInt(v, 10, 16)
 	switch s.Name.Local {
+	case "rtl":
+		f.RTL = on
+	case "vanish":
+		f.Hidden = on
+	case "noProof":
+		f.NoProof = on
+	case "position":
+		f.Position = int16(n)
+	case "w":
+		f.Scale = int16(n)
+	case "spacing":
+		f.Spacing = int16(n)
+	case "kern":
+		f.Kerning = int16(n / 2)
+	case "dstrike":
+		f.DoubleStrike = on
+	case "smallCaps":
+		f.SmallCaps = &on
+	case "caps":
+		f.AllCaps = &on
+	case "vertAlign":
+		f.Vertical = v
+	case "highlight":
+		f.Highlight = v
 	case "rStyle":
 		f.Style = v
 	case "rFonts":
@@ -49,7 +74,7 @@ func readFont(f *Font, s xml.StartElement) {
 
 // ReadDOCX reads Word2007 paragraphs and direct formatting from a byte slice.
 func ReadDOCX(data []byte) (*Document, error) {
-	t, e := OpenTemplate(data)
+	t, e := openPackage(data, false)
 	if e != nil {
 		return nil, e
 	}
