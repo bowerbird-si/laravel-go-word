@@ -14,11 +14,45 @@ type Series struct {
 	Values     []float64
 }
 
+// DataLabels controls per-series labels. Values and categories default to visible.
+type DataLabels struct {
+	Value, Category                                         *bool
+	LegendKey, SeriesName, Percent, BubbleSize, LeaderLines bool
+}
+
+func (d DataLabels) write(m *markup) {
+	m.add("<c:dLbls>")
+	for _, opt := range []struct {
+		name string
+		on   bool
+	}{
+		{"showLegendKey", d.LegendKey}, {"showVal", d.Value == nil || *d.Value}, {"showCatName", d.Category == nil || *d.Category}, {"showSerName", d.SeriesName}, {"showPercent", d.Percent}, {"showBubbleSize", d.BubbleSize}, {"showLeaderLines", d.LeaderLines}} {
+		n := 0
+		if opt.on {
+			n = 1
+		}
+		m.format(`<c:%s val="%d"/>`, opt.name, n)
+	}
+	m.add("</c:dLbls>")
+}
+func chartTitle(m *markup, title string) {
+	if title == "" {
+		return
+	}
+	m.add("<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr/><a:t>")
+	m.literal(title)
+	m.add("</a:t></a:r><a:endParaRPr/></a:p></c:rich></c:tx></c:title>")
+}
+
 // Chart describes an inline chart. For example, Chart{Kind:"bar",Series:data}.
 type Chart struct {
-	Kind, Title, Legend string
-	Series              []Series
-	Width, Height       uint32
+	Labels                                               DataLabels
+	CategoryTitle, ValueTitle                            string
+	GridX, GridY, ShowAxisLabels                         bool
+	MajorTick, CategoryLabelPosition, ValueLabelPosition string
+	Kind, Title, Legend                                  string
+	Series                                               []Series
+	Width, Height                                        uint32
 }
 
 const chartNS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
@@ -28,11 +62,7 @@ const chartType = "application/vnd.openxmlformats-officedocument.drawingml.chart
 func (c *Chart) xml() ([]byte, error) {
 	var m markup
 	m.format(`<c:chartSpace xmlns:c="%s" xmlns:a="%s"><c:chart>`, chartNS, drawingNS)
-	if c.Title != "" {
-		m.add("<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>")
-		m.literal(c.Title)
-		m.add("</a:t></a:r></a:p></c:rich></c:tx></c:title>")
-	}
+	chartTitle(&m, c.Title)
 	kind := c.Kind
 	group := "clustered"
 	if strings.HasPrefix(kind, "percent_stacked_") {
@@ -63,6 +93,11 @@ func (c *Chart) xml() ([]byte, error) {
 	}
 	axes := kind != "pie" && kind != "doughnut"
 	m.add("<c:plotArea><c:layout/><c:" + kind + "Chart>" + extra)
+	if axes {
+		m.add(`<c:varyColors val="0"/>`)
+	} else {
+		m.add(`<c:varyColors val="1"/>`)
+	}
 	if len(c.Series) == 0 {
 		return nil, errors.New("word: missing chart series")
 	}
@@ -73,6 +108,7 @@ func (c *Chart) xml() ([]byte, error) {
 			m.literal(s.Name)
 			m.add("</c:v></c:tx>")
 		}
+		c.Labels.write(&m)
 		x, y, lit := "cat", "val", "strLit"
 		if kind == "scatter" {
 			x, y, lit = "xVal", "yVal", "numLit"
@@ -112,7 +148,25 @@ func (c *Chart) xml() ([]byte, error) {
 			if i == 0 && kind != "scatter" {
 				tag = "catAx"
 			}
-			m.format(`<c:%s><c:axId val="%d"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="%s"/><c:crossAx val="%d"/></c:%s>`, tag, i+1, pos, 2-i, tag)
+			m.format(`<c:%s><c:axId val="%d"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="%s"/>`, tag, i+1, pos)
+			if []bool{c.GridX, c.GridY}[i] {
+				m.add("<c:majorGridlines/>")
+			}
+			chartTitle(&m, []string{c.CategoryTitle, c.ValueTitle}[i])
+			tick := c.MajorTick
+			switch tick {
+			case "in", "out", "cross":
+			default:
+				tick = "none"
+			}
+			label := "none"
+			if c.ShowAxisLabels {
+				label = []string{c.CategoryLabelPosition, c.ValueLabelPosition}[i]
+				if label != "low" && label != "high" {
+					label = "nextTo"
+				}
+			}
+			m.format(`<c:majorTickMark val="%s"/><c:minorTickMark val="none"/><c:tickLblPos val="%s"/><c:crossAx val="%d"/><c:crosses val="autoZero"/></c:%s>`, tick, label, 2-i, tag)
 		}
 	}
 	m.add("</c:plotArea>")
