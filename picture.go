@@ -71,7 +71,7 @@ type pictures struct {
 	count int
 }
 
-func (m *markup) frame(f Frame) {
+func (m *markup) dimensions(f Frame) {
 	u := "pt"
 	if f.Pixels {
 		u = "px"
@@ -83,6 +83,9 @@ func (m *markup) frame(f Frame) {
 		}
 		m.add([]string{"width", " height", " margin-left", " margin-top"}[i] + ":" + strconv.FormatFloat(n, 'f', -1, 64) + u + ";")
 	}
+}
+func (m *markup) frame(f Frame) {
+	m.dimensions(f)
 	switch f.Positioning {
 	case "absolute", "relative":
 		m.add(" position:" + f.Positioning + ";")

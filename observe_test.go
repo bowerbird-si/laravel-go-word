@@ -50,28 +50,30 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
-	TOC                  *TOC
-	KnownPage            uint32
-	Form                 *FormField
-	Control              *Control
-	Ruby                 *Ruby
-	Style                string
-	Bookmark             string
-	Instruction          *Instruction
-	Preserve             string
-	TableStyle           *TableFormat
-	RowStyles            []RowFormat
-	Box                  *TextBox
-	Children             []recipePara
-	List                 *ListItem
-	Picture              *Frame
-	Watermark            bool
-	Tile                 string
-	Heading              *uint8
-	Field                Field
-	PageBreak, TextBreak bool
-	Format               ParagraphFormat
-	Rows                 [][]struct {
+	Shape                          *Shape
+	ObjectPath, Extension, Preview string
+	TOC                            *TOC
+	KnownPage                      uint32
+	Form                           *FormField
+	Control                        *Control
+	Ruby                           *Ruby
+	Style                          string
+	Bookmark                       string
+	Instruction                    *Instruction
+	Preserve                       string
+	TableStyle                     *TableFormat
+	RowStyles                      []RowFormat
+	Box                            *TextBox
+	Children                       []recipePara
+	List                           *ListItem
+	Picture                        *Frame
+	Watermark                      bool
+	Tile                           string
+	Heading                        *uint8
+	Field                          Field
+	PageBreak, TextBreak           bool
+	Format                         ParagraphFormat
+	Rows                           [][]struct {
 		Style   CellFormat
 		Width   uint32
 		Span    uint16
@@ -102,10 +104,25 @@ func boolean(v any) *bool {
 func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
-		p := &Paragraph{TOC: v.TOC, KnownPage: v.KnownPage, Style: v.Style, Bookmark: v.Bookmark, Instruction: v.Instruction, Preserve: v.Preserve, List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
+		p := &Paragraph{Shape: v.Shape, TOC: v.TOC, KnownPage: v.KnownPage, Style: v.Style, Bookmark: v.Bookmark, Instruction: v.Instruction, Preserve: v.Preserve, List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
 		if v.Box != nil {
 			p.TextBox = v.Box
 			p.TextBox.Content = paragraphsFrom(v.Children)
+		}
+		if v.Extension != "" {
+			raw, e := os.ReadFile(v.ObjectPath)
+			if e != nil {
+				panic(e)
+			}
+			data, e := os.ReadFile(v.Preview)
+			if e != nil {
+				panic(e)
+			}
+			pic, e := NewPicture(data, Frame{})
+			if e != nil {
+				panic(e)
+			}
+			p.Object = &Object{Extension: v.Extension, Data: raw, Preview: pic}
 		}
 		if v.Picture != nil {
 			data, err := os.ReadFile(v.Tile)
@@ -565,6 +582,12 @@ func TestObserve(t *testing.T) {
 		out, e := observe(v)
 		if e != nil {
 			kind := "native"
+			if e.Error() == "word: invalid shape" {
+				kind = "InvalidArgumentException"
+			}
+			if e.Error() == "word: invalid object" {
+				kind = "InvalidObjectException"
+			}
 			switch e.Error() {
 			case "word: invalid line height":
 				kind = "InvalidStyleException"

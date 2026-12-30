@@ -177,6 +177,10 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			m.contents(p.TOC)
 			continue
 		}
+		if p.Shape != nil {
+			m.shape(p.Shape)
+			continue
+		}
 		if m.block(p) {
 			continue
 		}
@@ -200,6 +204,9 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 			format.Bidi = format.Bidi || m.rtl
 			m.paragraphFormat(format, p.List)
 			m.add("</w:pPr>")
+		}
+		if p.Object != nil {
+			m.object(p.Object)
 		}
 		if p.Picture != nil {
 			m.picture(p.Picture)
