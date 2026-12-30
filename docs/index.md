@@ -1,6 +1,6 @@
 # laravel-go-word
 
-Independent Go implementation of the behaviour of [`phpoffice/phpword`](https://github.com/PHPOffice/PHPWord): TODO: one sentence on what laravel-go-word does.
+Independent Go implementation of the behaviour of [`phpoffice/phpword`](https://github.com/PHPOffice/PHPWord): create DOCX files and fill Word templates.
 
 | If you want to… | Read |
 | --- | --- |

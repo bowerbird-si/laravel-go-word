@@ -1,6 +1,6 @@
 # laravel-go-word
 
-TODO: one sentence on what laravel-go-word does.
+create DOCX files and fill Word templates.
 
 This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/01971d3af8faa5b8640f001c40e07d41840d1799/STANDARDS.md)
 at the kit commit pinned in `kit.toml`. The skills in `.agents/skills/` teach the workflows; read the

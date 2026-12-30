@@ -4,7 +4,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-word/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-word/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-go-word/blob/main/docs/index.md) [![PHP parity: partial](https://img.shields.io/badge/parity-partial%20%C2%B7%200%20fixtures-yellow?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
-Independent Go implementation of the behaviour of [`phpoffice/phpword`](https://github.com/PHPOffice/PHPWord): TODO: one sentence on what laravel-go-word does.
+Independent Go implementation of the behaviour of [`phpoffice/phpword`](https://github.com/PHPOffice/PHPWord): create DOCX files and fill Word templates.
 
 It aims to produce the same output as the PHP package on Laravel for Go, and is tested against fixtures
 that PHP itself generates.
@@ -17,6 +17,8 @@ that PHP itself generates.
 go get github.com/bowerbird-si/laravel-go-word
 ```
 
+Fill a template in memory. An existing DOCX file can supply the bytes instead.
+
 ```go
 package word_test
 
@@ -26,9 +28,25 @@ import (
 	"github.com/bowerbird-si/laravel-go-word"
 )
 
-// The quick start: the README shows this example, and CI runs it.
 func Example() {
-	fmt.Println(word.Version != "")
+	var doc word.Document
+	doc.Section().Text("Order ${number}")
+	data, err := doc.DOCX()
+	if err != nil {
+		panic(err)
+	}
+	template, err := word.OpenTemplate(data)
+	if err != nil {
+		panic(err)
+	}
+	if err := template.SetValue("number", "A-42", -1); err != nil {
+		panic(err)
+	}
+	out, err := template.Save()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(len(out) > 0)
 	// Output: true
 }
 ```
