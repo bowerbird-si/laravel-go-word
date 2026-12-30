@@ -62,8 +62,9 @@ type annotations struct {
 }
 
 func (m *markup) runs(runs []Run) {
-	var closing map[int][]int
-	for index, r := range runs {
+	for _, r := range runs {
+		index := m.runIndex
+		m.runIndex++
 		if m.err != nil {
 			return
 		}
@@ -73,17 +74,17 @@ func (m *markup) runs(runs []Run) {
 				return
 			}
 			if c := r.Comment; c != nil {
-				if c.Span < 0 || c.Span > len(runs)-index {
+				if c.Span < 0 || c.Span > 1000000 {
 					m.err = errors.New("word: invalid comment range")
 					return
 				}
 				id := len(m.annotations.comments)
 				m.annotations.comments = append(m.annotations.comments, c)
-				if closing == nil {
-					closing = make(map[int][]int)
+				if m.closing == nil {
+					m.closing = make(map[int][]int)
 				}
 				last := index + max(1, c.Span) - 1
-				closing[last] = append(closing[last], id)
+				m.closing[last] = append(m.closing[last], id)
 				m.format(`<w:commentRangeStart w:id="%d"/>`, id)
 			}
 		}
@@ -97,9 +98,10 @@ func (m *markup) runs(runs []Run) {
 		} else {
 			m.run(r)
 		}
-		for _, id := range closing[index] {
+		for _, id := range m.closing[index] {
 			m.format(`<w:commentRangeEnd w:id="%d"/><w:r><w:commentReference w:id="%d"/></w:r>`, id, id)
 		}
+		delete(m.closing, index)
 	}
 }
 func (a *annotations) write(parts map[string][]byte, rels, types *markup) error {

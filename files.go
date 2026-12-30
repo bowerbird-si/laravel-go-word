@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // OpenTemplateFile reads a DOCX from an application-selected path.
@@ -137,7 +138,7 @@ func (t *Template) RejectActiveContent() error {
 			e := walkXML(b, func(tok xml.Token, _, _ int) error {
 				switch v := tok.(type) {
 				case xml.StartElement:
-					if v.Name.Space == wordNS {
+					if v.Name.Space == wordNS || v.Name.Space == "http://purl.oclc.org/ooxml/wordprocessingml/main" {
 						switch v.Name.Local {
 						case "altChunk":
 							return reject
@@ -203,10 +204,10 @@ func (t *Template) RejectActiveContent() error {
 }
 
 func restrictedField(code string) bool {
-	words := strings.Fields(code)
+	words := strings.FieldsFunc(code, func(c rune) bool { return c == 34 || c == 92 || unicode.IsSpace(c) })
 	if len(words) > 0 {
 		switch strings.ToUpper(words[0]) {
-		case "DDE", "DDEAUTO", "INCLUDE", "INCLUDETEXT", "INCLUDEPICTURE":
+		case "LINK", "IMPORT", "DATABASE", "DDE", "DDEAUTO", "INCLUDE", "INCLUDETEXT", "INCLUDEPICTURE":
 			return true
 		}
 	}

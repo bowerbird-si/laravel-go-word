@@ -19,6 +19,8 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
+	runIndex    int
+	closing     map[int][]int
 	headings    []*Paragraph
 	annotations *annotations
 	markID      int
@@ -420,6 +422,9 @@ func (d *Document) DOCX() ([]byte, error) {
 		parts["word/numbering.xml"] = data
 		rels.add(relationship("numbering", "numbering", "numbering.xml"))
 		types.format(`<Override PartName="/word/numbering.xml" ContentType="%snumbering+xml"/>`, contentType)
+	}
+	if len(body.closing) != 0 {
+		return nil, errors.New("word: invalid comment range")
 	}
 	if e := body.annotations.write(parts, &rels, &types); e != nil {
 		return nil, e

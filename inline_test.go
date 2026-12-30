@@ -180,7 +180,7 @@ func TestImportedFields(t *testing.T) {
 		data2, e := d.DOCX()
 		out := mustPart(t, data2, e, key)
 		active := code == "DDE" || strings.HasPrefix(code, "INCLUDE")
-		keep := !active && code != "CUSTOM" && code != "FILENAME" && code != "HYPERLINK file:example"
+		keep := code != "REF x" && code != "PAGEREF x" && !active && code != "CUSTOM" && code != "FILENAME" && code != "HYPERLINK file:example"
 		if strings.Contains(out, "instrText") != keep || strings.Count(out, "STORED") != 1 {
 			t.Error(code)
 		}
@@ -192,7 +192,7 @@ func TestImportedFields(t *testing.T) {
 			t.Error(code)
 		}
 	}
-	for _, part := range []string{"<w:altChunk/>", `<w:fldSimple w:instr="DDEAUTO"/>`, "<w:instrText>INCLUDE</w:instrText><w:instrText>TEXT</w:instrText>"} {
+	for _, part := range []string{"<w:altChunk/>", "<w:instrText>IMPORT path</w:instrText>", "<w:instrText>DATABASE</w:instrText>", "<w:instrText>LINK</w:instrText>", "<w:instrText>\"DDEAUTO\"</w:instrText>", "<w:instrText>DDEAUTO\\* MERGEFORMAT</w:instrText>", "<s:fldSimple xmlns:s=\"http://purl.oclc.org/ooxml/wordprocessingml/main\" s:instr=\"LINK\"/>", `<w:fldSimple w:instr="DDEAUTO"/>`, "<w:instrText>INCLUDE</w:instrText><w:instrText>TEXT</w:instrText>"} {
 		parts[key] = []byte(strings.Replace(orig, "<w:p>", "<w:p>"+part, 1))
 		data, e := pack(parts)
 		if e != nil {

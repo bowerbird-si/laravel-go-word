@@ -2,6 +2,7 @@ package word
 
 import (
 	"errors"
+
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -30,7 +31,9 @@ type docInput struct {
 	comments map[string]*Comment
 	notes    map[string]map[string][]Run
 }
+type fieldState struct{ result, hidden bool }
 type wordPart struct {
+	fields []fieldState
 	*docInput
 	refs map[string]partRef
 }
@@ -46,7 +49,7 @@ func (r *docInput) part(name string) (*xnode, *wordPart, error) {
 	}
 	n.unwrapControls()
 	refs, e := r.t.refs(name)
-	return n, &wordPart{r, refs}, e
+	return n, &wordPart{docInput: r, refs: refs}, e
 }
 func (r *docInput) auxiliary(refs map[string]partRef) error {
 	for _, rel := range refs {
@@ -269,6 +272,8 @@ func (r *wordPart) paragraph(n *xnode, allowNotes bool) (*Paragraph, error) {
 	starts := map[string]int{}
 	var field strings.Builder
 	fieldStart := 0
+	flat := len(r.fields) > 0
+	simple := false
 	finishField := func() {
 		code := strings.TrimSpace(field.String())
 		if liveField(code) {
@@ -299,6 +304,17 @@ func (r *wordPart) paragraph(n *xnode, allowNotes bool) (*Paragraph, error) {
 		} else if v.Name.Space == wordNS {
 			switch v.Name.Local {
 			case "fldSimple":
+				if simple || len(r.fields) > 0 {
+					was := simple
+					simple = true
+					defer func() { simple = was }()
+					flat = true
+					field.Reset()
+					break
+				}
+				simple = true
+				defer func() { simple = false }()
+				flat = false
 				code := v.w("instr")
 				if e := r.budget.charge(0, len(code)); e != nil {
 					return e
@@ -307,6 +323,9 @@ func (r *wordPart) paragraph(n *xnode, allowNotes bool) (*Paragraph, error) {
 				field.WriteString(code)
 				defer finishField()
 			case "commentRangeStart":
+				if !allowNotes {
+					return nil
+				}
 				starts[v.w("id")] = len(p.Runs)
 				return nil
 			case "commentRangeEnd":
@@ -372,11 +391,35 @@ func (r *wordPart) paragraph(n *xnode, allowNotes bool) (*Paragraph, error) {
 					case "noBreakHyphen":
 						value = "\u2011"
 					case "fldChar":
-						if c.w("fldCharType") == "end" {
-							finishField()
+						switch c.w("fldCharType") {
+						case "begin":
+							flat = simple || len(r.fields) > 0
+							if flat {
+								field.Reset()
+							}
+							hidden := false
+							if len(r.fields) > 0 {
+								parent := r.fields[len(r.fields)-1]
+								hidden = parent.hidden || !parent.result
+							}
+							r.fields = append(r.fields, fieldState{hidden: hidden})
+						case "separate":
+							if len(r.fields) > 0 {
+								r.fields[len(r.fields)-1].result = true
+							}
+						case "end":
+							if len(r.fields) > 0 {
+								r.fields = r.fields[:len(r.fields)-1]
+							}
+							if len(r.fields) == 0 {
+								finishField()
+							}
 						}
 						continue
 					case "instrText":
+						if flat && len(r.fields) > 0 {
+							continue
+						}
 						if field.Len() == 0 {
 							fieldStart = len(p.Runs)
 						}
@@ -415,6 +458,9 @@ func (r *wordPart) paragraph(n *xnode, allowNotes bool) (*Paragraph, error) {
 						p.Runs = append(p.Runs, Run{Note: &Note{Endnote: kind == "endnote", Runs: runs}})
 						continue
 					case "pict", "drawing":
+						if !allowNotes {
+							continue
+						}
 						var boxes []*xnode
 						c.boxes(&boxes)
 						if len(boxes) != 0 {
@@ -469,6 +515,12 @@ func (r *wordPart) paragraph(n *xnode, allowNotes bool) (*Paragraph, error) {
 							return e
 						}
 					}
+					if len(r.fields) > 0 {
+						state := r.fields[len(r.fields)-1]
+						if state.hidden || (!state.result && simple) {
+							continue
+						}
+					}
 					p.Runs = append(p.Runs, Run{Text: value, Font: f, Link: l, Revision: rev})
 				}
 				return nil
@@ -484,7 +536,7 @@ func (r *wordPart) paragraph(n *xnode, allowNotes bool) (*Paragraph, error) {
 	if e := inspect(n, nil, nil); e != nil {
 		return nil, e
 	}
-	if field.Len() > 0 {
+	if len(r.fields) == 0 && field.Len() > 0 {
 		finishField()
 	}
 	if p.Ruby != nil && p.Ruby.Base == "" && p.Ruby.Annotation == "" {
@@ -664,7 +716,15 @@ func (p *Paragraph) appendTo(out *[]*Paragraph, b *documentBudget) error {
 			p.Runs = runs[start:v.at:v.at]
 			setFields(p, start)
 			*out = append(*out, p)
-			p = new(Paragraph)
+			p = &Paragraph{Style: p.Style, Format: p.Format}
+			p.Format.PageBreakBefore = false
+		}
+		v.item.Style = p.Style
+		v.item.Format = p.Format
+		if v.at == 0 && start == 0 {
+			v.item.List, p.List = p.List, nil
+			v.item.Bookmark, p.Bookmark = p.Bookmark, ""
+			p.Format.PageBreakBefore = false
 		}
 		*out = append(*out, v.item)
 		start = v.at
@@ -702,11 +762,11 @@ type importedField struct {
 
 func liveField(code string) bool {
 	words := strings.Fields(code)
-	if len(words) == 0 || strings.ContainsAny(code, "{}") {
+	if restrictedField(code) || len(words) == 0 || strings.ContainsAny(code, "{}") {
 		return false
 	}
 	switch strings.ToUpper(words[0]) {
-	case "PAGE", "NUMPAGES", "SECTIONPAGES", "DATE", "TIME", "REF", "PAGEREF", "SEQ", "TOC", "STYLEREF":
+	case "PAGE", "NUMPAGES", "SECTIONPAGES", "DATE", "TIME", "SEQ", "TOC", "STYLEREF":
 		return true
 	case "HYPERLINK":
 		if len(words) < 2 {
