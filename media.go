@@ -230,3 +230,88 @@ func (t *Template) SetImage(name string, options ImageOptions, load func() ([]by
 	t.parts = next
 	return nil
 }
+
+// SetChart replaces the first matching paragraph with a fresh chart part and relationship.
+func (t *Template) SetChart(name string, chart Chart) error {
+	main := t.stories[0]
+	list, e := elements(t.parts[main])
+	if e != nil {
+		return e
+	}
+	var selected *element
+	marker := t.left + name + t.right
+	for _, el := range list {
+		if el.kind == "p" && strings.Contains(el.text.String(), marker) {
+			selected = el
+			break
+		}
+	}
+	if selected == nil {
+		return nil
+	}
+	used := map[int]bool{}
+	e = walkXML(t.parts[main], func(tok xml.Token, _, _ int) error {
+		if el, ok := tok.(xml.StartElement); ok && el.Name.Local == "docPr" {
+			for _, a := range el.Attr {
+				if a.Name.Local == "id" {
+					n, _ := strconv.Atoi(a.Value)
+					used[n] = true
+				}
+			}
+		}
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	dir, _ := path.Split(main)
+	id := 1
+	var target string
+	for {
+		target = fmt.Sprintf("charts/chart%d.xml", id)
+		if _, exists := t.parts[dir+target]; !exists && !used[id] {
+			break
+		}
+		id++
+	}
+	next := *t
+	next.parts = make(map[string][]byte, len(t.parts))
+	for k, v := range t.parts {
+		next.parts[k] = v
+	}
+	rel, e := addRel(next.parts, main, "chart", target)
+	if e != nil {
+		return e
+	}
+	var m markup
+	m.add(`<Override PartName="/`)
+	m.literal(dir + target)
+	m.add(`" ContentType="` + chartType + `"/>`)
+	if m.err != nil {
+		return m.err
+	}
+	next.parts["[Content_Types].xml"], e = insertXML(next.parts["[Content_Types].xml"], m.String())
+	if e != nil {
+		return e
+	}
+	next.parts[dir+target], e = chart.xml()
+	if e != nil {
+		return e
+	}
+	if len(next.parts) > 4096 {
+		return ErrLimit
+	}
+	var x markup
+	x.format(`<w:p xmlns:w="%s" xmlns:r="%s">`, wordNS, relNS)
+	chart.inline(&x, id)
+	x.add("</w:p>")
+	if x.err != nil {
+		return x.err
+	}
+	replacement := strings.Replace(x.String(), fmt.Sprintf(`r:id="chart%d"`, id), `r:id="`+rel+`"`, 1)
+	if e = next.patchMain(patch{selected.start, selected.end, replacement}); e != nil {
+		return e
+	}
+	t.parts = next.parts
+	return nil
+}

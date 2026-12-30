@@ -21,3 +21,23 @@ func TestChart(t *testing.T) {
 		t.Fatal(xml)
 	}
 }
+func TestTemplateChart(t *testing.T) {
+	var d Document
+	d.Section().Text("${plot}")
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	w, e := OpenTemplate(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := Chart{Kind: "line", Series: []Series{{Categories: []string{"A", "B"}, Values: []float64{3, 7}}}}
+	if e = w.SetChart("plot", c); e != nil {
+		t.Fatal(e)
+	}
+	vars, e := w.Variables()
+	if e != nil || len(vars) != 0 || len(w.parts["word/charts/chart1.xml"]) == 0 {
+		t.Fatal(vars, e)
+	}
+}

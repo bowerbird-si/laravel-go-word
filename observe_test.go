@@ -183,6 +183,8 @@ func observe(v recipe) (map[string]any, error) {
 				e = t.SetRich(key, str(op[2]), Font{Bold: new(true)})
 			case "setComplexBlock":
 				e = t.SetTable(key, Table{Rows: [][]Cell{{TextCell(1200, str(op[2]))}}})
+			case "setChart":
+				e = t.SetChart(key, Chart{Kind: str(op[2]), Series: []Series{{Categories: []string{"A", "B"}, Values: []float64{3, 7}}}})
 			case "setImageValue":
 				opts, _ := op[2].(map[string]any)
 				dim := func(key string) string {
