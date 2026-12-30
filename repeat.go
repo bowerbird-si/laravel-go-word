@@ -152,9 +152,16 @@ func (t *Template) repeat(start, end, from, to, count int, index bool, els []*el
 // CloneBlock replaces the marker paragraphs and their contents with count copies.
 // With indexing enabled, the first copy of x becomes x#1.
 func (t *Template) CloneBlock(name string, count int, index bool) error {
+	first, last, list, e := t.block(name)
+	if e != nil || first == nil {
+		return e
+	}
+	return t.repeat(first.start, last.end, first.end, last.start, count, index, list)
+}
+func (t *Template) block(name string) (*element, *element, []*element, error) {
 	list, e := elements(t.parts[t.stories[0]])
 	if e != nil {
-		return e
+		return nil, nil, nil, e
 	}
 	var first *element
 	for _, p := range list {
@@ -164,20 +171,75 @@ func (t *Template) CloneBlock(name string, count int, index bool) error {
 		switch p.text.String() {
 		case t.left + name + t.right:
 			if first != nil {
-				return errors.New("word: nested block markers")
+				return nil, nil, nil, errors.New("word: nested block markers")
 			}
 			first = p
 		case t.left + "/" + name + t.right:
 			if first == nil || first.parent != p.parent || first.end > p.start {
-				return errors.New("word: invalid block markers")
+				return nil, nil, nil, errors.New("word: invalid block markers")
 			}
-			return t.repeat(first.start, p.end, first.end, p.start, count, index, list)
+			return first, p, list, nil
 		}
 	}
 	if first != nil {
-		return errors.New("word: unclosed block")
+		return nil, nil, nil, errors.New("word: unclosed block")
 	}
-	return nil
+	return nil, nil, nil, nil
+}
+
+// BlockXML returns the interior XML without removing the marker paragraphs.
+func (t *Template) BlockXML(name string) (string, bool, error) {
+	first, last, _, e := t.block(name)
+	if e != nil || first == nil {
+		return "", false, e
+	}
+	return string(t.parts[t.stories[0]][first.end:last.start]), true, nil
+}
+
+// ReplaceBlockXML replaces the markers and contents with trusted Word XML from the application.
+func (t *Template) ReplaceBlockXML(name, trustedXML string) error {
+	first, last, _, e := t.block(name)
+	if e != nil || first == nil {
+		return e
+	}
+	return t.patchMain(patch{first.start, last.end, trustedXML})
+}
+
+// FillBlock renders one block per set of literal values. Unspecified names remain in each copy.
+func (t *Template) FillBlock(name string, rows []map[string]string) error {
+	first, last, _, e := t.block(name)
+	if e != nil || first == nil {
+		return e
+	}
+	data := t.parts[t.stories[0]]
+	unit := data[first.end:last.start]
+	if len(rows) > 1000000 || len(unit) > 0 && len(rows) > (32<<20)/len(unit) {
+		return ErrLimit
+	}
+	all, e := spans(data)
+	if e != nil {
+		return e
+	}
+	var nodes []span
+	for _, s := range all {
+		if s.start >= first.end && s.end <= last.start {
+			s.start -= first.end
+			s.end -= first.end
+			nodes = append(nodes, s)
+		}
+	}
+	var out strings.Builder
+	for _, values := range rows {
+		b, e := t.scanNodes(unit, nodes, false, func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+		if e != nil {
+			return e
+		}
+		if len(b) > 32<<20-out.Len() {
+			return ErrLimit
+		}
+		out.Write(b)
+	}
+	return t.patchMain(patch{first.start, last.end, out.String()})
 }
 
 // CloneRow repeats the row containing name, including vertically merged continuation rows.

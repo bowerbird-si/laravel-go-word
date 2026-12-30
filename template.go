@@ -258,6 +258,9 @@ func (t *Template) scan(data []byte, picture bool, visit func(string) (string, b
 	if e != nil {
 		return nil, e
 	}
+	return t.scanNodes(data, nodes, picture, visit)
+}
+func (t *Template) scanNodes(data []byte, nodes []span, picture bool, visit func(string) (string, bool)) ([]byte, error) {
 	var edits []patch
 	total := 0
 	for len(nodes) > 0 {

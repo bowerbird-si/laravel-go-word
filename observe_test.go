@@ -195,7 +195,17 @@ func observe(v recipe) (map[string]any, error) {
 				}
 				e = t.SetImage(key, ImageOptions{Width: dim("width"), Height: dim("height"), Ratio: boolean(opts["ratio"])}, func() ([]byte, error) { return os.ReadFile(v.Image) })
 			case "cloneBlock":
-				if op[3] != false {
+				if len(op) > 5 && op[3] != false && op[4] != true && op[5] != nil {
+					var rows []map[string]string
+					for _, raw := range op[5].([]any) {
+						row := map[string]string{}
+						for k, v := range raw.(map[string]any) {
+							row[k] = str(v)
+						}
+						rows = append(rows, row)
+					}
+					e = t.FillBlock(key, rows)
+				} else if op[3] != false {
 					e = t.CloneBlock(key, numberArg(op[2], 1), op[4] == true)
 				}
 			case "deleteBlock":

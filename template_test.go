@@ -85,3 +85,32 @@ func TestSequential(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestScopedBlockValues(t *testing.T) {
+	var d Document
+	s := d.Section()
+	for _, text := range []string{"${x}", "${group}", "${x} ${y}", "${/group}"} {
+		s.Text(text)
+	}
+	data, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	tmpl, e := OpenTemplate(data)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if xml, ok, e := tmpl.BlockXML("group"); e != nil || !ok || xml == "" {
+		t.Fatal(xml, ok, e)
+	}
+	if tmpl.ReplaceBlockXML("group", "<w:p>") == nil {
+		t.Fatal("unbalanced XML")
+	}
+	if e = tmpl.FillBlock("group", []map[string]string{{"x": "A&B"}, {"x": "B", "y": "C"}}); e != nil {
+		t.Fatal(e)
+	}
+	vars, e := tmpl.Variables()
+	if e != nil || len(vars) != 2 || vars[0] != (Variable{"x", 1}) || vars[1] != (Variable{"y", 1}) {
+		t.Fatal(vars, e)
+	}
+}
