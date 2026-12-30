@@ -26,7 +26,8 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
-	Rows [][]struct {
+	Format ParagraphFormat
+	Rows   [][]struct {
 		Width   uint32
 		Span    uint16
 		Merge   string
@@ -56,7 +57,7 @@ func boolean(v any) *bool {
 func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
-		p := new(Paragraph)
+		p := &Paragraph{Format: v.Format}
 		if v.Rows != nil {
 			p.Table = &Table{Border: v.Border}
 			for _, row := range v.Rows {
@@ -199,6 +200,16 @@ func observe(v recipe) (map[string]any, error) {
 				e = t.SetCheckbox(key, op[2] == true)
 			case "setValue":
 				e = t.SetValue(key, str(op[2]), numberArg(op[3], -1))
+			case "cloneRowAndSetValues":
+				var rows []map[string]string
+				for _, raw := range op[2].([]any) {
+					row := map[string]string{}
+					for k, v := range raw.(map[string]any) {
+						row[k] = str(v)
+					}
+					rows = append(rows, row)
+				}
+				e = t.FillRows(key, rows)
 			case "cloneRow":
 				e = t.CloneRow(key, numberArg(op[2], 1))
 			case "deleteRow":

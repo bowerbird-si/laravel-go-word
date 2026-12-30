@@ -15,7 +15,7 @@ import (
 const maxOutput = 128 << 20
 
 // ErrLimit signals a document exceeding a resource budget.
-var ErrLimit = errors.New("word: output exceeds 128 MiB")
+var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
 	depth   int
@@ -166,6 +166,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 		} else {
 			m.add("<w:p><w:pPr>")
 			m.property("pStyle", p.Style)
+			m.paragraphFormat(p.Format)
 			m.add("</w:pPr>")
 		}
 		m.formula(p.Formula)
