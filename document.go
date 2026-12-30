@@ -57,6 +57,7 @@ func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text,
 
 // Paragraph groups styled runs under an optional paragraph style.
 type Paragraph struct {
+	Table   *Table
 	Formula []Atom
 	Chart   *Chart
 	Style   string

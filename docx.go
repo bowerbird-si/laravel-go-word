@@ -18,6 +18,7 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: output exceeds 128 MiB")
 
 type markup struct {
+	depth   int
 	chartID int
 	strings.Builder
 	err error
@@ -126,6 +127,15 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 		if p == nil {
 			m.err = errors.New("word: nil paragraph")
 			return
+		}
+		if p.Table != nil {
+			m.table(p.Table)
+			if m.err != nil {
+				return
+			}
+			if len(p.Runs) == 0 && len(p.Formula) == 0 && p.Chart == nil {
+				continue
+			}
 		}
 		m.add("<w:p><w:pPr>")
 		m.property("pStyle", p.Style)
