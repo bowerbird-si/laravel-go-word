@@ -14,7 +14,8 @@ type xnode struct {
 	text     []byte
 }
 
-func parseTree(b []byte) (*xnode, error) {
+func parseTree(b []byte) (*xnode, error) { return mixedTree(b, false) }
+func mixedTree(b []byte, ordered bool) (*xnode, error) {
 	root := new(xnode)
 	stack := []*xnode{root}
 	err := walkXML(b, func(tok xml.Token, _, _ int) error {
@@ -27,7 +28,11 @@ func parseTree(b []byte) (*xnode, error) {
 		case xml.EndElement:
 			stack = stack[:len(stack)-1]
 		case xml.CharData:
-			p.text = append(p.text, v...)
+			if ordered {
+				p.children = append(p.children, &xnode{text: append([]byte(nil), v...)})
+			} else {
+				p.text = append(p.text, v...)
+			}
 		}
 		return nil
 	})

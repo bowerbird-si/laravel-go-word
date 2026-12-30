@@ -3,12 +3,9 @@ package word
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"hash/crc32"
-	"strconv"
-	"strings"
 )
 
 // ODT writes an OpenDocument text package with automatic character styles.
@@ -71,14 +68,6 @@ func (d *Document) ODT() ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
-func odAttr(s xml.StartElement, ns, key string) string {
-	for _, a := range s.Attr {
-		if a.Name.Space == ns && a.Name.Local == key {
-			return a.Value
-		}
-	}
-	return ""
-}
 
 // ReadODT reads paragraphs, spans, headings, tabs, line breaks and counted spaces.
 func ReadODT(data []byte) (*Document, error) {
@@ -98,111 +87,7 @@ func (l PackageLimits) ReadODT(data []byte) (*Document, error) {
 	if e = d.Properties.read(parts["meta.xml"]); e != nil {
 		return nil, e
 	}
-	var s *Section
-	var p *Paragraph
-	var sectionBreak bool
-	var f Font
-	var stack []Font
-	styles := map[string]Font{}
-	name := ""
-	remaining := maxOutput
-	push := func(v string) error {
-		if p == nil {
-			return nil
-		}
-		if len(v) > remaining {
-			return ErrLimit
-		}
-		remaining -= len(v)
-		p.Push(v, f)
-		return nil
-	}
-	visit := func(tok xml.Token, _, _ int) error {
-		switch v := tok.(type) {
-		case xml.StartElement:
-			if v.Name.Space == styleNS {
-				switch v.Name.Local {
-				case "style":
-					name = odAttr(v, styleNS, "name")
-				case "text-properties":
-					if name != "" {
-						var font Font
-						for _, a := range v.Attr {
-							if a.Name.Space == foNS {
-								cssFont(&font, a.Name.Local+":"+a.Value)
-							}
-						}
-						styles[name] = font
-					}
-				}
-			}
-			if v.Name.Space != textNS {
-				return nil
-			}
-			switch v.Name.Local {
-			case "section":
-				s = d.Section()
-			case "p", "h":
-				if s == nil {
-					s = d.Section()
-				}
-				p = s.Paragraph()
-				sectionBreak = strings.HasPrefix(odAttr(v, textNS, "style-name"), "SB")
-				if v.Name.Local == "h" {
-					p.Style = "Heading" + odAttr(v, textNS, "outline-level")
-				}
-			case "span":
-				stack = append(stack, f)
-				if style, ok := styles[odAttr(v, textNS, "style-name")]; ok {
-					f = style
-				}
-			case "s":
-				n := 1
-				if count := odAttr(v, textNS, "c"); count != "" {
-					n, e = strconv.Atoi(count)
-					if e != nil || n < 1 || n > remaining {
-						return ErrLimit
-					}
-				}
-				if p != nil {
-					return push(strings.Repeat(" ", n))
-				}
-			case "tab":
-				return push("\t")
-			case "line-break":
-				return push("\n")
-			}
-		case xml.EndElement:
-			if v.Name.Space == styleNS && v.Name.Local == "style" {
-				name = ""
-			}
-			if v.Name.Space == textNS {
-				switch v.Name.Local {
-				case "p", "h":
-					if sectionBreak && p != nil && len(p.Runs) == 0 {
-						s.Paragraphs = s.Paragraphs[:len(s.Paragraphs)-1]
-					}
-					p = nil
-				case "span":
-					if len(stack) > 0 {
-						f = stack[len(stack)-1]
-						stack = stack[:len(stack)-1]
-					}
-				}
-			}
-		case xml.CharData:
-			if p != nil {
-				return push(string(v))
-			}
-		}
-		return nil
-	}
-	if b, ok := parts["styles.xml"]; ok {
-		if e = walkXML(b, visit); e != nil {
-			return nil, e
-		}
-	}
-	if e = walkXML(parts["content.xml"], visit); e != nil {
+	if e = readOD(parts, d); e != nil {
 		return nil, e
 	}
 	return d, nil

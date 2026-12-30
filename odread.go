@@ -1,0 +1,267 @@
+package word
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+)
+
+const (
+	odOffice = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+	odTable  = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+	odDraw   = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+	odLink   = "http://www.w3.org/1999/xlink"
+)
+
+type odReader struct {
+	parts     map[string][]byte
+	styles    map[string]Font
+	remaining int
+}
+
+func (r *odReader) use(n int) error {
+	if n > r.remaining || n < 0 {
+		return ErrLimit
+	}
+	r.remaining -= n
+	return nil
+}
+func (r *odReader) stylesFrom(n *xnode) {
+	if n.Name.Space == styleNS && n.Name.Local == "style" {
+		if f := n.find(styleNS, "text-properties"); f != nil {
+			var font Font
+			for _, a := range f.Attr {
+				if a.Name.Space == foNS {
+					cssFont(&font, a.Name.Local+":"+a.Value)
+				}
+			}
+			r.styles[n.get(styleNS, "name")] = font
+		}
+	}
+	for _, c := range n.children {
+		r.stylesFrom(c)
+	}
+}
+func readOD(parts map[string][]byte, d *Document) error {
+	r := odReader{parts: parts, remaining: maxOutput, styles: map[string]Font{}}
+	if b, ok := parts["styles.xml"]; ok {
+		n, e := parseTree(b)
+		if e != nil {
+			return e
+		}
+		r.stylesFrom(n)
+	}
+	root, e := mixedTree(parts["content.xml"], true)
+	if e != nil {
+		return e
+	}
+	r.stylesFrom(root)
+	body := root.find(odOffice, "text")
+	if body == nil {
+		return errors.New("word: missing office:text")
+	}
+	var s *Section
+	for _, c := range body.children {
+		if c.Name.Space == textNS && c.Name.Local == "section" {
+			s = d.Section()
+			if e := r.blocks(c, s, -1); e != nil {
+				return e
+			}
+			continue
+		}
+		if c.Name.Space == "" || c.Name.Local == "tracked-changes" {
+			continue
+		}
+		if s == nil {
+			s = d.Section()
+		}
+		if e := r.block(c, s, -1); e != nil {
+			return e
+		}
+	}
+	if s == nil {
+		d.Section()
+	}
+	return nil
+}
+func (r *odReader) blocks(n *xnode, s *Section, level int) error {
+	for _, c := range n.children {
+		if e := r.block(c, s, level); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+func (r *odReader) block(n *xnode, s *Section, level int) error {
+	if n.Name.Space == odTable && n.Name.Local == "table" {
+		t := new(Table)
+		s.Paragraph().Table = t
+		for _, row := range n.children {
+			if row.Name.Space != odTable || row.Name.Local != "table-row" {
+				continue
+			}
+			var cells []Cell
+			for _, c := range row.children {
+				if c.Name.Space != odTable || c.Name.Local != "table-cell" {
+					continue
+				}
+				var tmp Section
+				if e := r.blocks(c, &tmp, -1); e != nil {
+					return e
+				}
+				span, _ := strconv.ParseUint(c.get(odTable, "number-columns-spanned"), 10, 16)
+				cells = append(cells, Cell{Span: uint16(span), Content: tmp.Paragraphs})
+			}
+			t.Rows = append(t.Rows, cells)
+		}
+		return nil
+	}
+	if n.Name.Space != textNS {
+		return nil
+	}
+	switch n.Name.Local {
+	case "section", "list-item", "list-header":
+		return r.blocks(n, s, level)
+	case "list":
+		if level >= 8 {
+			return ErrLimit
+		}
+		return r.blocks(n, s, level+1)
+	case "p", "h":
+		name := n.get(textNS, "style-name")
+		if strings.HasPrefix(name, "SB") && len(n.children) == 0 {
+			return nil
+		}
+		p := s.Paragraph()
+		p.PlainText = len(n.children) == 0 || len(n.children) == 1 && n.children[0].Name.Local == ""
+		if n.Name.Local == "h" {
+			h, e := strconv.ParseUint(n.get(textNS, "outline-level"), 10, 8)
+			if e != nil {
+				h = 1
+			}
+			p.Heading = new(uint8(h))
+		}
+		if name == "PB" {
+			p.PageBreak = true
+		}
+		if level >= 0 {
+			p.List = &ListItem{Level: uint8(level)}
+		}
+		return r.inline(n, p, Font{}, nil)
+	}
+	return nil
+}
+func (r *odReader) inline(n *xnode, p *Paragraph, f Font, l *Link) error {
+	push := func(v string) error {
+		if e := r.use(len(v) + 256); e != nil {
+			return e
+		}
+		p.Runs = append(p.Runs, Run{Text: v, Font: f, Link: l})
+		return nil
+	}
+	if n.Name.Local == "" {
+		return push(string(n.text))
+	}
+	if n.Name.Space == textNS {
+		switch n.Name.Local {
+		case "s":
+			count := 1
+			if v := n.get(textNS, "c"); v != "" {
+				var e error
+				count, e = strconv.Atoi(v)
+				if e != nil || count <= 0 || count > r.remaining || count > 1<<20 {
+					return ErrLimit
+				}
+			}
+			return push(strings.Repeat(" ", count))
+		case "tab":
+			return push("\t")
+		case "line-break":
+			p.LineBreak()
+			return nil
+		case "span":
+			if v, ok := r.styles[n.get(textNS, "style-name")]; ok {
+				f = v
+			}
+			if len(n.children) == 0 {
+				return push("")
+			}
+		case "a":
+			dest := n.get(odLink, "href")
+			l = &Link{Internal: strings.HasPrefix(dest, "#"), Target: strings.TrimPrefix(dest, "#")}
+			if len(n.children) == 0 {
+				return push("")
+			}
+		case "note":
+			if b := n.find(textNS, "note-body"); b != nil {
+				var tmp Paragraph
+				if e := r.inline(b, &tmp, Font{}, nil); e != nil {
+					return e
+				}
+				p.Runs = append(p.Runs, Run{Note: &Note{Endnote: n.get(textNS, "note-class") == "endnote", Runs: tmp.Runs}})
+			}
+			return nil
+		case "page-number":
+			p.Field = PageField
+		case "page-count":
+			p.Field = PagesField
+		case "file-name":
+			p.Field = FilenameField
+		case "date":
+			p.Field = DateField
+		}
+	} else if n.Name.Space == odDraw {
+		ref := strings.TrimPrefix(n.get(odLink, "href"), "./")
+		switch n.Name.Local {
+		case "image":
+			if b, ok := r.parts[ref]; ok {
+				if e := r.use(len(b)); e != nil {
+					return e
+				}
+				pic, e := NewPicture(b, Frame{})
+				if e != nil {
+					return e
+				}
+				p.Picture = pic
+			}
+		case "object":
+			if b, ok := r.parts[ref+"/content.xml"]; ok {
+				if e := r.use(len(b)); e != nil {
+					return e
+				}
+				root, e := parseTree(b)
+				if e != nil {
+					return e
+				}
+				odMath(root, p)
+			}
+		}
+	}
+	for _, c := range n.children {
+		if e := r.inline(c, p, f, l); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+func odMath(n *xnode, p *Paragraph) {
+	if n.Name.Space == "http://www.w3.org/1998/Math/MathML" {
+		switch n.Name.Local {
+		case "mfrac", "msup":
+			if len(n.children) == 2 {
+				kind := "fraction"
+				if n.Name.Local == "msup" {
+					kind = "power"
+				}
+				p.Formula = append(p.Formula, Atom{kind, string(n.children[0].text), string(n.children[1].text)})
+				return
+			}
+		case "mi", "mn", "mo":
+			p.Formula = append(p.Formula, Atom{Kind: map[string]string{"mi": "id", "mn": "num", "mo": "op"}[n.Name.Local], Value: string(n.text)})
+			return
+		}
+	}
+	for _, c := range n.children {
+		odMath(c, p)
+	}
+}
