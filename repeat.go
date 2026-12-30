@@ -1,0 +1,227 @@
+package word
+
+import (
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"strconv"
+	"strings"
+)
+
+type element struct {
+	kind               string
+	start, end, parent int
+	text               strings.Builder
+	restart, continued bool
+}
+
+func elements(data []byte) ([]*element, error) {
+	var stack []int
+	var list []*element
+	err := walkXML(data, func(tok xml.Token, start, end int) error {
+		switch v := tok.(type) {
+		case xml.StartElement:
+			parent := -1
+			if len(stack) > 0 {
+				parent = stack[len(stack)-1]
+			}
+			kind := ""
+			if v.Name.Space == wordNS {
+				kind = v.Name.Local
+			}
+			if kind == "vMerge" {
+				for i := len(stack) - 1; i >= 0; i-- {
+					r := list[stack[i]]
+					if r.kind == "tr" {
+						restart := false
+						for _, a := range v.Attr {
+							if a.Name.Local == "val" && a.Value == "restart" {
+								restart = true
+							}
+						}
+						if restart {
+							r.restart = true
+						} else {
+							r.continued = true
+						}
+						break
+					}
+				}
+			}
+			stack = append(stack, len(list))
+			list = append(list, &element{kind: kind, start: start, parent: parent})
+		case xml.EndElement:
+			if len(stack) == 0 {
+				return errors.New("word: unmatched end")
+			}
+			list[stack[len(stack)-1]].end = end
+			stack = stack[:len(stack)-1]
+		case xml.CharData:
+			if len(stack) > 0 && list[stack[len(stack)-1]].kind == "t" {
+				for i := len(stack) - 2; i >= 0; i-- {
+					p := list[stack[i]]
+					if p.kind == "p" {
+						p.text.Write(v)
+						break
+					}
+				}
+			}
+		}
+		return nil
+	})
+	return list, err
+}
+func (t *Template) repeat(start, end, from, to, count int, index bool, els []*element) error {
+	key := t.stories[0]
+	data := t.parts[key]
+	unit := data[from:to]
+	if count < 0 {
+		count = 0
+	}
+	if count > 1000000 || len(unit) > 0 && count > (32<<20-(len(data)-(end-start)))/len(unit) {
+		return ErrLimit
+	}
+	nodes := 0
+	for _, el := range els {
+		if el.start >= from && el.end <= to {
+			nodes++
+		}
+	}
+	if nodes != 0 && count > 1000000/nodes {
+		return ErrLimit
+	}
+	var buf bytes.Buffer
+	buf.Write(data[:start])
+	var positions []int
+	if index && count > 0 {
+		spans, e := spans(data)
+		if e != nil {
+			return e
+		}
+		for _, s := range spans {
+			if s.start < from || s.end > to {
+				continue
+			}
+			raw := string(data[s.start:s.end])
+			at := 0
+			for at < len(raw) {
+				a := strings.Index(raw[at:], t.left)
+				if a < 0 {
+					break
+				}
+				a += at + len(t.left)
+				b := strings.Index(raw[a:], t.right)
+				if b < 0 {
+					break
+				}
+				b += a
+				at = b + len(t.right)
+				if colon := strings.IndexByte(raw[a:b], ':'); colon >= 0 {
+					b = a + colon
+				}
+				positions = append(positions, s.start-from+b)
+			}
+		}
+	}
+	if len(unit) > 0 {
+		for i := 1; i <= count; i++ {
+			suffix := "#" + strconv.Itoa(i)
+			if len(unit)+len(positions)*len(suffix) > 32<<20-buf.Len() {
+				return ErrLimit
+			}
+			cursor := 0
+			for _, pos := range positions {
+				buf.Write(unit[cursor:pos])
+				buf.WriteString(suffix)
+				cursor = pos
+			}
+			buf.Write(unit[cursor:])
+		}
+	}
+	if len(data)-end > 32<<20-buf.Len() {
+		return ErrLimit
+	}
+	buf.Write(data[end:])
+	if _, e := spans(buf.Bytes()); e != nil {
+		return e
+	}
+	t.parts[key] = buf.Bytes()
+	return nil
+}
+
+// CloneBlock replaces the marker paragraphs and their contents with count copies.
+// With indexing enabled, the first copy of x becomes x#1.
+func (t *Template) CloneBlock(name string, count int, index bool) error {
+	list, e := elements(t.parts[t.stories[0]])
+	if e != nil {
+		return e
+	}
+	var first *element
+	for _, p := range list {
+		if p.kind != "p" {
+			continue
+		}
+		switch p.text.String() {
+		case t.left + name + t.right:
+			if first != nil {
+				return errors.New("word: nested block markers")
+			}
+			first = p
+		case t.left + "/" + name + t.right:
+			if first == nil || first.parent != p.parent || first.end > p.start {
+				return errors.New("word: invalid block markers")
+			}
+			return t.repeat(first.start, p.end, first.end, p.start, count, index, list)
+		}
+	}
+	if first != nil {
+		return errors.New("word: unclosed block")
+	}
+	return nil
+}
+
+// CloneRow repeats the row containing name, including vertically merged continuation rows.
+func (t *Template) CloneRow(name string, count int) error { return t.rows(name, count, false) }
+
+// DeleteRow removes the matching row group, including an otherwise empty table.
+func (t *Template) DeleteRow(name string) error { return t.rows(name, 0, true) }
+func (t *Template) rows(name string, count int, remove bool) error {
+	list, e := elements(t.parts[t.stories[0]])
+	if e != nil {
+		return e
+	}
+	for _, p := range list {
+		if p.kind != "p" || !strings.Contains(p.text.String(), t.left+name+t.right) {
+			continue
+		}
+		i := p.parent
+		for i >= 0 && list[i].kind != "tr" {
+			i = list[i].parent
+		}
+		if i < 0 || list[i].parent < 0 || list[list[i].parent].kind != "tbl" {
+			break
+		}
+		row := list[i]
+		table := list[row.parent]
+		last := row
+		others := false
+		for _, r := range list {
+			if r.kind != "tr" || r.parent != row.parent || r == row {
+				continue
+			}
+			if r.start > row.start && row.restart && r.continued {
+				last = r
+				continue
+			}
+			others = true
+			if r.start > row.start {
+				break
+			}
+		}
+		if remove && !others {
+			return t.repeat(table.start, table.end, 0, 0, 0, false, list)
+		}
+		return t.repeat(row.start, last.end, row.start, last.end, count, true, list)
+	}
+	return errors.New("word: no matching table row")
+}

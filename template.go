@@ -1,0 +1,419 @@
+package word
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+// Template edits a private copy of a Word2007 package. Unchanged parts may contain active content.
+type Template struct {
+	parts       map[string][]byte
+	stories     []string
+	left, right string
+}
+
+// Variable is an exact macro name and its occurrence count across stories.
+type Variable struct {
+	Name  string
+	Count int
+}
+
+func unpack(data []byte) (map[string][]byte, error) {
+	if len(data) > 32<<20 {
+		return nil, errors.New("word: input exceeds 32 MiB")
+	}
+	z, e := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if e != nil {
+		return nil, e
+	}
+	if len(z.File) > 4096 {
+		return nil, errors.New("word: archive exceeds 4096 entries")
+	}
+	parts := map[string][]byte{}
+	seen := map[string]bool{}
+	left := uint64(maxOutput)
+	for _, f := range z.File {
+		n := strings.TrimSuffix(f.Name, "/")
+		key := strings.ToLower(n)
+		if n == "" || n == "." || n == ".." || strings.HasPrefix(n, "../") || strings.HasPrefix(n, "/") || path.Clean(n) != n || strings.ContainsAny(n, "\\:\x00%") || !utf8.ValidString(n) || seen[key] || f.Flags&1 != 0 || (!f.Mode().IsRegular() && !f.Mode().IsDir()) {
+			return nil, errors.New("word: invalid ZIP entry")
+		}
+		seen[key] = true
+		if f.Mode().IsDir() {
+			continue
+		}
+		if f.UncompressedSize64 > 32<<20 || f.UncompressedSize64 > left {
+			return nil, errors.New("word: expanded archive limit")
+		}
+		left -= f.UncompressedSize64
+		r, e := f.Open()
+		if e != nil {
+			return nil, e
+		}
+		b, e := io.ReadAll(io.LimitReader(r, int64(f.UncompressedSize64)+1))
+		closeErr := r.Close()
+		if e != nil {
+			return nil, e
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		if uint64(len(b)) != f.UncompressedSize64 {
+			return nil, errors.New("word: ZIP size mismatch")
+		}
+		parts[n] = b
+	}
+	return parts, nil
+}
+func walkXML(b []byte, visit func(xml.Token, int, int) error) error {
+	dec := xml.NewDecoder(bytes.NewReader(b))
+	depth, nodes, roots := 0, 0, 0
+	for {
+		start := int(dec.InputOffset())
+		tok, e := dec.Token()
+		if e == io.EOF {
+			if roots != 1 || depth != 0 {
+				return errors.New("word: invalid XML root")
+			}
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		switch v := tok.(type) {
+		case xml.Directive:
+			return errors.New("word: XML directives disabled")
+		case xml.StartElement:
+			if depth == 0 {
+				roots++
+			}
+			depth++
+			nodes++
+			if depth > 128 || len(v.Attr) > 256 || nodes > 1000000 {
+				return errors.New("word: XML limit")
+			}
+		case xml.EndElement:
+			depth--
+		case xml.CharData:
+			if depth == 0 && len(bytes.TrimSpace(v)) != 0 {
+				return errors.New("word: text outside XML root")
+			}
+		}
+		if e = visit(tok, start, int(dec.InputOffset())); e != nil {
+			return e
+		}
+	}
+}
+
+// OpenTemplate loads DOCX bytes without extracting files or following links.
+func OpenTemplate(data []byte) (*Template, error) {
+	parts, e := unpack(data)
+	if e != nil {
+		return nil, e
+	}
+	t := &Template{parts: parts, left: "${", right: "}"}
+	var main string
+	var headers, footers []string
+	seen := map[string]bool{}
+	e = walkXML(parts["[Content_Types].xml"], func(tok xml.Token, _, _ int) error {
+		v, ok := tok.(xml.StartElement)
+		if !ok || v.Name.Local != "Override" || v.Name.Space != "http://schemas.openxmlformats.org/package/2006/content-types" {
+			return nil
+		}
+		var name, kind string
+		for _, a := range v.Attr {
+			switch a.Name.Local {
+			case "PartName":
+				name = strings.TrimPrefix(a.Value, "/")
+			case "ContentType":
+				kind = a.Value
+			}
+		}
+		if seen[name] {
+			return errors.New("word: duplicate override")
+		}
+		seen[name] = true
+		switch kind {
+		case contentType + "document.main+xml":
+			if main != "" {
+				return errors.New("word: ambiguous document")
+			}
+			main = name
+		case contentType + "header+xml":
+			headers = append(headers, name)
+		case contentType + "footer+xml":
+			footers = append(footers, name)
+		}
+		return nil
+	})
+	if e != nil {
+		return nil, e
+	}
+	if main == "" {
+		return nil, errors.New("word: missing main part")
+	}
+	sort.Strings(headers)
+	sort.Strings(footers)
+	t.stories = append(append([]string{main}, headers...), footers...)
+	for _, n := range t.stories {
+		if _, e = spans(parts[n]); e != nil {
+			return nil, e
+		}
+	}
+	return t, nil
+}
+
+// Delimiters changes the literal macro boundaries, e.g. t.Delimiters("[[", "]]").
+func (t *Template) Delimiters(left, right string) error {
+	if left == "" || right == "" || !utf8.ValidString(left+right) {
+		return errors.New("word: invalid delimiters")
+	}
+	t.left, t.right = left, right
+	return nil
+}
+
+type span struct {
+	start, end, group int
+	text, prefix      string
+}
+
+func spans(data []byte) ([]span, error) {
+	var result []span
+	group := 0
+	inside := false
+	prefix := ""
+	e := walkXML(data, func(tok xml.Token, start, end int) error {
+		switch v := tok.(type) {
+		case xml.StartElement:
+			if inside {
+				return errors.New("word: nested text element")
+			}
+			if v.Name.Space == wordNS {
+				switch v.Name.Local {
+				case "p", "br", "tab", "cr":
+					group++
+				case "t":
+					inside = true
+					prefix = ""
+					raw := data[start:end]
+					if len(raw) > 2 && raw[2] != ' ' && raw[2] != '>' && raw[2] != '/' && raw[2] != '\n' && raw[2] != '\t' && raw[2] != '\r' {
+						if i := bytes.IndexByte(raw, ':'); i > 0 {
+							prefix = string(raw[1 : i+1])
+						}
+					}
+				}
+			}
+		case xml.EndElement:
+			if v.Name.Space == wordNS && v.Name.Local == "t" {
+				inside = false
+			}
+		case xml.CharData:
+			if inside {
+				result = append(result, span{start, end, group, string(v), prefix})
+			}
+		}
+		return nil
+	})
+	return result, e
+}
+
+type patch struct {
+	start, end int
+	value      string
+}
+
+func apply(data []byte, edits []patch) ([]byte, error) {
+	if len(edits) == 0 {
+		return data, nil
+	}
+	var b bytes.Buffer
+	pos := 0
+	for _, p := range edits {
+		if p.start < pos || p.end < p.start || p.end > len(data) {
+			return nil, errors.New("word: overlapping edits")
+		}
+		if p.start-pos > 32<<20-b.Len() || len(p.value) > 32<<20-b.Len()-(p.start-pos) {
+			return nil, ErrLimit
+		}
+		b.Write(data[pos:p.start])
+		b.WriteString(p.value)
+		pos = p.end
+	}
+	if len(data)-pos > 32<<20-b.Len() {
+		return nil, ErrLimit
+	}
+	b.Write(data[pos:])
+	return b.Bytes(), nil
+}
+func (t *Template) scan(data []byte, visit func(string) (string, bool)) ([]byte, error) {
+	nodes, e := spans(data)
+	if e != nil {
+		return nil, e
+	}
+	var edits []patch
+	total := 0
+	for len(nodes) > 0 {
+		n := 1
+		if t.left == "${" && t.right == "}" {
+			for n < len(nodes) && nodes[n].group == nodes[0].group {
+				n++
+			}
+		}
+		group := nodes[:n]
+		nodes = nodes[n:]
+		var joined strings.Builder
+		for _, s := range group {
+			joined.WriteString(s.text)
+		}
+		text := joined.String()
+		at, k, base := 0, 0, 0
+		var m markup
+		changed := false
+		flush := func(end int) error {
+			if changed {
+				m.literal(group[k].text[end:])
+				if m.err != nil {
+					return m.err
+				}
+				total += m.Len()
+				if total > 32<<20 {
+					return ErrLimit
+				}
+				edits = append(edits, patch{group[k].start, group[k].end, m.String()})
+				m = markup{}
+				changed = false
+			}
+			return nil
+		}
+		cursor := 0
+		for at < len(text) {
+			a := strings.Index(text[at:], t.left)
+			if a < 0 {
+				break
+			}
+			a += at
+			inner := a + len(t.left)
+			b := strings.Index(text[inner:], t.right)
+			if b < 0 {
+				break
+			}
+			b += inner
+			at = b + len(t.right)
+			name := text[inner:b]
+			if strings.ContainsAny(name, "\r\n") || strings.ContainsAny(t.left+t.right, "<>") {
+				continue
+			}
+			val, ok := visit(name)
+			if !ok {
+				continue
+			}
+			for base+len(group[k].text) <= a {
+				if e := flush(cursor); e != nil {
+					return nil, e
+				}
+				base += len(group[k].text)
+				k++
+				cursor = 0
+			}
+			changed = true
+			m.literal(group[k].text[cursor : a-base])
+			prefix := group[k].prefix
+			if len(val) > 32<<20 {
+				return nil, ErrLimit
+			}
+			first := true
+			for line := range strings.SplitSeq(strings.ReplaceAll(strings.ReplaceAll(val, "\r\n", "\n"), "\r", "\n"), "\n") {
+				if !first {
+					m.format(`</%st><%sbr/><%st xml:space="preserve">`, prefix, prefix, prefix)
+				}
+				first = false
+				m.literal(line)
+				if m.Len() > 32<<20 || m.err != nil {
+					return nil, ErrLimit
+				}
+			}
+			for base+len(group[k].text) < at {
+				if e := flush(len(group[k].text)); e != nil {
+					return nil, e
+				}
+				base += len(group[k].text)
+				k++
+				changed = true
+			}
+			cursor = at - base
+		}
+		if e := flush(cursor); e != nil {
+			return nil, e
+		}
+	}
+	return apply(data, edits)
+}
+
+// Variables returns TemplateProcessor counts in first-use order.
+func (t *Template) Variables() ([]Variable, error) {
+	var out []Variable
+	index := map[string]int{}
+	for _, n := range t.stories {
+		_, e := t.scan(t.parts[n], func(name string) (string, bool) {
+			i, ok := index[name]
+			if !ok {
+				i = len(out)
+				index[name] = i
+				out = append(out, Variable{Name: name})
+			}
+			out[i].Count++
+			return "", false
+		})
+		if e != nil {
+			return nil, e
+		}
+	}
+	return out, nil
+}
+
+// SetValue replaces literal names per story. A limit of -1 replaces all matches.
+func (t *Template) SetValue(name, value string, limit int) error {
+	if strings.HasPrefix(name, t.left) && strings.HasSuffix(name, t.right) && len(name) >= len(t.left)+len(t.right) {
+		name = name[len(t.left) : len(name)-len(t.right)]
+	}
+	if limit < -1 {
+		return fmt.Errorf("word: invalid limit %d", limit)
+	}
+	next := map[string][]byte{}
+	left := maxOutput
+	for n, b := range t.parts {
+		left -= len(b)
+		next[n] = b
+	}
+	for _, n := range t.stories {
+		count := 0
+		b, e := t.scan(t.parts[n], func(key string) (string, bool) {
+			if key != name || limit >= 0 && count >= limit {
+				return "", false
+			}
+			count++
+			return value, true
+		})
+		if e != nil {
+			return e
+		}
+		left += len(t.parts[n]) - len(b)
+		if left < 0 {
+			return ErrLimit
+		}
+		next[n] = b
+	}
+	t.parts = next
+	return nil
+}
+
+// Save returns the edited ZIP as a new byte slice.
+func (t *Template) Save() ([]byte, error) { return pack(t.parts) }
