@@ -157,13 +157,13 @@ func (t *Template) repeat(start, end, from, to, count int, index bool, els []*el
 }
 
 // CloneBlock replaces the marker paragraphs and their contents with count copies.
-// With indexing enabled, the first copy of x becomes x#1.
-func (t *Template) CloneBlock(name string, count int, index bool) error {
+// The boolean reports whether the block was found. Indexing turns x into x#1 in the first copy.
+func (t *Template) CloneBlock(name string, count int, index bool) (bool, error) {
 	first, last, list, e := t.block(name)
 	if e != nil || first == nil {
-		return e
+		return false, e
 	}
-	return t.repeat(first.start, last.end, first.end, last.start, count, index, list)
+	return true, t.repeat(first.start, last.end, first.end, last.start, count, index, list)
 }
 func (t *Template) block(name string) (*element, *element, []*element, error) {
 	list, e := elements(t.parts[t.stories[0]])
@@ -175,13 +175,19 @@ func (t *Template) block(name string) (*element, *element, []*element, error) {
 		if p.kind != "p" {
 			continue
 		}
-		switch p.text.String() {
-		case t.left + name + t.right:
+		text := p.text.String()
+		inner, opened := strings.CutPrefix(text, t.left)
+		inner, closed := strings.CutSuffix(inner, t.right)
+		if !opened || !closed {
+			continue
+		}
+		switch {
+		case strings.EqualFold(inner, name):
 			if first != nil {
 				return nil, nil, nil, errors.New("word: nested block markers")
 			}
 			first = p
-		case t.left + "/" + name + t.right:
+		case strings.EqualFold(inner, "/"+name):
 			if first == nil || first.parent != p.parent || first.end > p.start {
 				return nil, nil, nil, errors.New("word: invalid block markers")
 			}

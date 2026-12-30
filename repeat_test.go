@@ -16,7 +16,7 @@ func TestRepeat(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = w.CloneBlock("group", 2, true); e != nil {
+	if _, e = w.CloneBlock("group", 2, true); e != nil {
 		t.Fatal(e)
 	}
 	v, e := w.Variables()

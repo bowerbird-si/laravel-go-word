@@ -400,7 +400,7 @@ func (t *Template) Variables() ([]Variable, error) {
 	var out []Variable
 	index := map[string]int{}
 	for _, n := range t.stories {
-		_, e := t.scan(t.parts[n], false, func(name string) (string, bool) {
+		record := func(name string) (string, bool) {
 			i, ok := index[name]
 			if !ok {
 				i = len(out)
@@ -409,7 +409,32 @@ func (t *Template) Variables() ([]Variable, error) {
 			}
 			out[i].Count++
 			return "", false
-		})
+		}
+		if t.left != "${" || t.right != "}" {
+			if strings.ContainsAny(t.left+t.right, "<>") {
+				continue
+			}
+			text := string(t.parts[n])
+			for len(text) > 0 {
+				_, rest, ok := strings.Cut(text, t.left)
+				if !ok {
+					break
+				}
+				key, tail, ok := strings.Cut(rest, t.right)
+				if !ok {
+					break
+				}
+				text = tail
+				if !strings.ContainsAny(key, "\n\r") {
+					record(key)
+				}
+				if len(out) > 1000000 {
+					return nil, ErrLimit
+				}
+			}
+			continue
+		}
+		_, e := t.scan(t.parts[n], false, record)
 		if e != nil {
 			return nil, e
 		}

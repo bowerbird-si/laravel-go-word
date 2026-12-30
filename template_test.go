@@ -54,7 +54,8 @@ func TestFailedEditsPreserveValues(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if w.Delimiters("", "}") == nil || w.CloneBlock("g", int(^uint(0)>>1), true) == nil || w.SetValue("x", "\x00", -1) == nil || w.DeleteRow("x") == nil {
+	_, cloneErr := w.CloneBlock("g", int(^uint(0)>>1), true)
+	if w.Delimiters("", "}") == nil || cloneErr == nil || w.SetValue("x", "\x00", -1) == nil || w.DeleteRow("x") == nil {
 		t.Fatal("expected error")
 	}
 	out, e := w.Save()

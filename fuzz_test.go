@@ -54,7 +54,7 @@ func FuzzTemplate(f *testing.F) {
 		}
 		_, _ = w.Variables()
 		_ = w.SetValue("x", "<&\r\n🌍", -1)
-		_ = w.CloneBlock("group", 2, true)
+		_, _ = w.CloneBlock("group", 2, true)
 		_ = w.CloneRow("x", 2)
 		_ = w.DeleteRow("x")
 		_, _ = w.Save()
