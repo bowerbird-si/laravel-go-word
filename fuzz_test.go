@@ -1,6 +1,7 @@
 package word
 
 import (
+	"encoding/binary"
 	"os"
 	"testing"
 )
@@ -26,14 +27,31 @@ func FuzzMarkup(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) { _, _ = ReadRTF(b); _, _ = ReadHTML(string(b)) })
 }
 func FuzzWord97(f *testing.F) {
+	var docs [][]byte
 	for _, n := range []string{"ink", "lines", "lake"} {
 		b, e := os.ReadFile("conformance/cases/" + n + ".doc")
 		if e != nil {
 			f.Fatal(e)
 		}
-		f.Add(b)
+		docs = append(docs, b)
+		// A one-byte seed selects the entire original document. Mutate small
+		// patches so the fuzzer can also explore streams beyond the CFB header.
+		f.Add([]byte{byte(len(docs) - 1)})
+		f.Add([]byte{byte(len(docs) - 1), 0, 2, 1})
 	}
-	f.Fuzz(func(t *testing.T, b []byte) { _, _ = ReadDOC(b) })
+	f.Add([]byte("DOC"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		_, _ = ReadDOC(b)
+		if len(b) == 0 {
+			return
+		}
+		data := append([]byte(nil), docs[int(b[0])%len(docs)]...)
+		for patch := b[1:]; len(patch) >= 3; patch = patch[3:] {
+			at := int(binary.LittleEndian.Uint16(patch)) % len(data)
+			data[at] = patch[2]
+		}
+		_, _ = ReadDOC(data)
+	})
 }
 func FuzzTemplate(f *testing.F) {
 	seedDOCX(f)

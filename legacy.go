@@ -91,8 +91,26 @@ func boldRanges(word, table stream) ([]emphasis, error) {
 
 // ReadDOC imports the main text story of a Word 97 compound document.
 func ReadDOC(data []byte) (*Document, error) {
-	if len(data) > 32<<20 || len(data) < 512 {
+	if len(data) > 32<<20 {
+		return nil, &LimitError{"input bytes", 32 << 20}
+	}
+	// Bound the sector counts in the MS-CFB header before opening any stream.
+	if len(data) < 512 {
 		return nil, errBadDoc
+	}
+	h := stream(data)
+	if h.u16(28) != 0xfffe || h.u16(32) != 6 || !(h.u16(26) == 3 && h.u16(30) == 9 || h.u16(26) == 4 && h.u16(30) == 12) {
+		return nil, errBadDoc
+	}
+	size := 1 << h.u16(30)
+	if len(data)%size != 0 {
+		return nil, errBadDoc
+	}
+	sectors := len(data)/size - 1
+	for _, offset := range []int{40, 44, 64, 72} {
+		if n := h.u32(offset); n < 0 || n > sectors {
+			return nil, errBadDoc
+		}
 	}
 	file, e := mscfb.New(bytes.NewReader(data))
 	if e != nil {
