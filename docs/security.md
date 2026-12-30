@@ -14,9 +14,9 @@ The default ceilings are 32 MiB for input, 32 MiB per expanded entry, 128 MiB of
 
 For example, `limits := word.PackageLimits{InputBytes: 4 << 20, Entries: 256}` sets a 4 MiB input budget and a 256-entry maximum. Use `limits.OpenTemplate(data)`, `limits.ReadDOCX(data)` or `limits.ReadODT(data)`. Inspect failures with `errors.As` and a `*word.LimitError`.
 
-The other ceilings are 128 nested elements or groups, 256 attributes per element, 100,000 relationships, one million XML nodes, 16 MiB per image, 32 million pixels per image and 128 MiB of serialized output. Smaller writer limits check the completed buffer before delivery. They do not cap process memory.
+The other ceilings are 128 nested elements or groups, 256 attributes per element, 100,000 relationships, 500,000 XML nodes, 150,000 imported document nodes, 32 MiB of text and copied data, 16 MiB per image, 32 million pixels per document and 128 MiB of serialized output. Repeated headers, notes and images count each time they appear. Each distinct image is decoded once. Formatting names in Word runs can have up to 255 characters. Smaller writer limits check the completed buffer before delivery. They do not cap process memory.
 
-Use `PackageLimits.Read` to limit stream input, `PackageLimits.NewPicture` for image construction and `Writer.Limits` for delivery. To refuse declared external relationships, macros, controls and embedded packages, call `RejectActiveContent` before editing a template. This check cannot establish that an arbitrary upload is safe. Use `Part` for inspection and reserve `ReplacePart` for trusted package data.
+Use `PackageLimits.Read` to limit stream input, `PackageLimits.NewPicture` for image construction and `Writer.Limits` for delivery. To refuse declared external relationships, macros, controls, embedded packages, `altChunk` and DDE or INCLUDE fields, call `RejectActiveContent` before editing a template. This check cannot establish that an arbitrary upload is safe. Use `Part` for inspection and reserve `ReplacePart` for trusted package data.
 
 To restrict editing, choose an editing mode and call `Settings.SetEditingPassword`. An omitted salt generates 16 random bytes. Zero selects 100,000 iterations. The SHA-1 verifier exists for compatibility with Word. It provides no confidentiality.
 
