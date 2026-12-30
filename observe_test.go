@@ -30,6 +30,8 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	Box                  *TextBox
+	Children             []recipePara
 	List                 *ListItem
 	Picture              *Frame
 	Watermark            bool
@@ -69,6 +71,10 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
 		p := &Paragraph{List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
+		if v.Box != nil {
+			p.TextBox = v.Box
+			p.TextBox.Content = paragraphsFrom(v.Children)
+		}
 		if v.Picture != nil {
 			data, err := os.ReadFile(v.Tile)
 			if err != nil {

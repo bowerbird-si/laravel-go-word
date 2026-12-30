@@ -33,6 +33,9 @@ type numbering struct {
 
 func preset(kind int) Numbering {
 	n := Numbering{Type: "hybridMultilevel"}
+	if kind >= 8 {
+		n.Type = "multilevel"
+	}
 	for i := 0; i < 9; i++ {
 		l := Level{Format: "bullet", Text: "•", Left: uint32(i+1) * 720, Hanging: 360, TabPos: uint32(i+1) * 720}
 		switch kind {

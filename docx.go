@@ -182,6 +182,9 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 		if p.Picture != nil {
 			m.picture(p.Picture)
 		}
+		if p.TextBox != nil {
+			m.textBox(p.TextBox)
+		}
 		m.formula(p.Formula)
 		if p.Chart != nil {
 			m.chartID++
