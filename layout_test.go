@@ -9,7 +9,9 @@ func TestLayout(t *testing.T) {
 	var d Document
 	d.Defaults = Defaults{FontName: "Metro", FontSize: 12, Paper: "A5"}
 	heading := Style{Name: "Heading2", Heading: new(uint8(2)), Font: &Font{Bold: new(true), Size: 14}}
-	if d.RegisterStyle(heading) != 1 || d.RegisterStyle(heading) != 1 || len(d.Styles) != 1 {
+	first := d.RegisterStyle(heading)
+	second := d.RegisterStyle(heading)
+	if first != 1 || second != first || len(d.Styles) != 1 {
 		t.Fatal("duplicate style")
 	}
 	d.RegisterStyle(Style{Name: "Grid", Table: &TableFormat{}, FirstRow: &Shading{Fill: "AABBCC"}})

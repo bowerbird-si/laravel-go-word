@@ -26,7 +26,8 @@ func TestEditingPassword(t *testing.T) {
 		t.Fatal("salt or default count")
 	}
 	salt := []byte("0123456789abcdef")
-	if makeXML(salt, 3) != makeXML(salt, 3) || makeXML(salt, 3) == makeXML(salt, 5) {
+	fixed := makeXML(salt, 3)
+	if fixed != makeXML(salt, 3) || fixed == makeXML(salt, 5) {
 		t.Fatal("verifier options")
 	}
 	if e := s.SetEditingPassword("", nil, 0); e != nil {
