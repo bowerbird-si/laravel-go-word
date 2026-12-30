@@ -162,7 +162,7 @@ func (h *htmlInput) visit(n *html.Node, s *Section, current **Paragraph, f Font,
 		return *current
 	}
 	if n.Type == html.TextNode {
-		if (*current == nil || h.options.TrimBlankNodes) && strings.TrimSpace(n.Data) == "" {
+		if (*current == nil && (n.Parent == nil || n.Parent.Data != "h0") || h.options.TrimBlankNodes) && strings.TrimSpace(n.Data) == "" {
 			return nil
 		}
 		h.budget -= len(f.Name) + len(f.Lang) + len(n.Data)

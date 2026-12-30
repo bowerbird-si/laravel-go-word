@@ -112,7 +112,7 @@ func (w *odWriter) runs(runs []Run, cell bool, depth int) {
 			x.add(`<text:a xlink:type="simple" xlink:href="`)
 			x.literal(href)
 			x.add(`">`)
-			x.literal(r.Text)
+			odLiteral(x, r.Text)
 			x.add("</text:a>")
 			continue
 		}
