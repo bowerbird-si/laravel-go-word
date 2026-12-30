@@ -11,7 +11,7 @@ import (
 	"unicode/utf16"
 )
 
-var badDoc = errors.New("word: invalid Word 97 document")
+var errBadDoc = errors.New("word: invalid Word 97 document")
 
 type stream []byte
 
@@ -19,7 +19,7 @@ func (b stream) u16(i int) int { return int(binary.LittleEndian.Uint16(b[i:])) }
 func (b stream) u32(i int) int { return int(binary.LittleEndian.Uint32(b[i:])) }
 func (b stream) part(i, n int) (stream, error) {
 	if i < 0 || n < 0 || i > len(b) || n > len(b)-i {
-		return nil, badDoc
+		return nil, errBadDoc
 	}
 	return b[i : i+n], nil
 }
@@ -33,14 +33,14 @@ func boldRanges(word, table stream) ([]emphasis, error) {
 	}
 	count := len(bte) / 8
 	if len(bte)%8 != 4 || count > len(word)/512 {
-		return nil, badDoc
+		return nil, errBadDoc
 	}
 	var ranges []emphasis
 	seen := map[int]bool{}
 	for i := 0; i < count; i++ {
 		page := bte.u32(4*(count+1+i)) & 0x3fffff
 		if seen[page] {
-			return nil, badDoc
+			return nil, errBadDoc
 		}
 		seen[page] = true
 		f, e := word.part(page*512, 512)
@@ -49,7 +49,7 @@ func boldRanges(word, table stream) ([]emphasis, error) {
 		}
 		n := int(f[511])
 		if 5*n+4 > 511 {
-			return nil, badDoc
+			return nil, errBadDoc
 		}
 		for j := 0; j < n; j++ {
 			pos := int(f[4*(n+1)+j]) * 2
@@ -62,17 +62,17 @@ func boldRanges(word, table stream) ([]emphasis, error) {
 			}
 			for len(props) > 0 {
 				if len(props) < 3 {
-					return nil, badDoc
+					return nil, errBadDoc
 				}
 				op := props.u16(0)
 				size := [8]int{1, 1, 2, 4, 2, 2, 1 + int(props[2]), 3}[op>>13]
 				if size > len(props)-2 {
-					return nil, badDoc
+					return nil, errBadDoc
 				}
 				if op == 0x0835 && props[2] == 1 {
 					a, b := f.u32(4*j), f.u32(4*j+4)
 					if a < 0 || a > b || b > len(word) || len(ranges) >= 1000000 {
-						return nil, badDoc
+						return nil, errBadDoc
 					}
 					ranges = append(ranges, emphasis{a, b})
 				}
@@ -83,7 +83,7 @@ func boldRanges(word, table stream) ([]emphasis, error) {
 	sort.Slice(ranges, func(i, j int) bool { return ranges[i].start < ranges[j].start })
 	for i := 1; i < len(ranges); i++ {
 		if ranges[i].start < ranges[i-1].end {
-			return nil, badDoc
+			return nil, errBadDoc
 		}
 	}
 	return ranges, nil
@@ -92,7 +92,7 @@ func boldRanges(word, table stream) ([]emphasis, error) {
 // ReadDOC imports the main text story of a Word 97 compound document.
 func ReadDOC(data []byte) (*Document, error) {
 	if len(data) > 32<<20 || len(data) < 512 {
-		return nil, badDoc
+		return nil, errBadDoc
 	}
 	file, e := mscfb.New(bytes.NewReader(data))
 	if e != nil {
@@ -101,7 +101,7 @@ func ReadDOC(data []byte) (*Document, error) {
 	parts := map[string]stream{}
 	for i := 0; ; i++ {
 		if i >= 4096 {
-			return nil, badDoc
+			return nil, errBadDoc
 		}
 		entry, e := file.Next()
 		if e == io.EOF {
@@ -114,20 +114,20 @@ func ReadDOC(data []byte) (*Document, error) {
 			continue
 		}
 		if _, ok := parts[entry.Name]; ok || entry.Size < 0 || entry.Size > int64(len(data)) {
-			return nil, badDoc
+			return nil, errBadDoc
 		}
 		buf, e := io.ReadAll(io.LimitReader(entry, entry.Size+1))
 		if e != nil {
 			return nil, e
 		}
 		if int64(len(buf)) != entry.Size {
-			return nil, badDoc
+			return nil, errBadDoc
 		}
 		parts[entry.Name] = buf
 	}
 	word := parts["WordDocument"]
 	if len(word) < 426 || word.u16(0) != 0xa5ec || word.u16(2) < 0xc1 {
-		return nil, badDoc
+		return nil, errBadDoc
 	}
 	flags := word.u16(10)
 	if flags&0x8100 != 0 {
@@ -139,7 +139,7 @@ func ReadDOC(data []byte) (*Document, error) {
 	}
 	end := word.u32(76)
 	if end < 0 || end > len(word) {
-		return nil, badDoc
+		return nil, errBadDoc
 	}
 	bold, e := boldRanges(word, table)
 	if e != nil {
@@ -152,12 +152,12 @@ func ReadDOC(data []byte) (*Document, error) {
 	for len(clx) >= 3 && clx[0] == 1 {
 		size := clx.u16(1)
 		if size > len(clx)-3 {
-			return nil, badDoc
+			return nil, errBadDoc
 		}
 		clx = clx[3+size:]
 	}
 	if len(clx) < 5 || clx[0] != 2 {
-		return nil, badDoc
+		return nil, errBadDoc
 	}
 	pieces, e := clx.part(5, clx.u32(1))
 	if e != nil {
@@ -165,7 +165,7 @@ func ReadDOC(data []byte) (*Document, error) {
 	}
 	n := len(pieces) / 12
 	if len(pieces)%12 != 4 || n > 1000000 || pieces.u32(0) != 0 || pieces.u32(n*4) < end {
-		return nil, badDoc
+		return nil, errBadDoc
 	}
 	d := new(Document)
 	s := d.Section()
@@ -191,7 +191,7 @@ func ReadDOC(data []byte) (*Document, error) {
 			break
 		}
 		if a < 0 || b <= a {
-			return nil, badDoc
+			return nil, errBadDoc
 		}
 		fc := pieces.u32(4*(n+1) + 8*i + 2)
 		width := 2
