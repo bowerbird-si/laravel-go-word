@@ -1,0 +1,445 @@
+package word
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+)
+
+// ReadOptions allows a caller to skip loading embedded images.
+type ReadOptions struct {
+	SkipImages bool
+	Limits     PackageLimits
+}
+type docInput struct {
+	t        *Template
+	skip     bool
+	budget   int
+	comments map[string]*Comment
+	notes    map[string]map[string][]Run
+}
+type wordPart struct {
+	*docInput
+	refs map[string]partRef
+}
+
+func (r *docInput) part(name string) (*xnode, *wordPart, error) {
+	b := r.t.parts[name]
+	if len(b) > r.budget {
+		return nil, nil, ErrLimit
+	}
+	r.budget -= len(b)
+	n, e := parseTree(b)
+	if e != nil {
+		return nil, nil, e
+	}
+	refs, e := r.t.refs(name)
+	return n, &wordPart{r, refs}, e
+}
+func (r *docInput) auxiliary(refs map[string]partRef) error {
+	for _, rel := range refs {
+		if rel.external {
+			continue
+		}
+		var kind string
+		switch rel.kind {
+		case "footnotes":
+			kind = "footnote"
+		case "endnotes":
+			kind = "endnote"
+		case "comments":
+			kind = "comment"
+		default:
+			continue
+		}
+		n, part, e := r.part(rel.target)
+		if e != nil {
+			return e
+		}
+		group := make(map[string][]Run)
+		for _, child := range n.children {
+			if child.Name.Local != kind || child.w("type") != "" && child.w("type") != "normal" {
+				continue
+			}
+			var runs []Run
+			for _, block := range child.children {
+				if block.Name.Local == "p" {
+					p, e := part.paragraph(block)
+					if e != nil {
+						return e
+					}
+					runs = append(runs, p.Runs...)
+				}
+			}
+			if kind == "comment" {
+				r.comments[child.w("id")] = &Comment{Runs: runs, Author: child.w("author"), Initials: child.w("initials"), Date: child.w("date")}
+			} else {
+				group[child.w("id")] = runs
+			}
+		}
+		r.notes[kind] = group
+	}
+	return nil
+}
+func (r *wordPart) blocks(root *xnode) ([]*Paragraph, error) {
+	var ps []*Paragraph
+	for _, n := range root.children {
+		if n.Name.Space != wordNS {
+			continue
+		}
+		switch n.Name.Local {
+		case "p":
+			p, e := r.paragraph(n)
+			if e != nil {
+				return nil, e
+			}
+			if len(p.Runs) == 0 && n.child("bookmarkStart") != nil {
+				continue
+			}
+			if n.child("pPr").child("sectPr") == nil || len(p.Runs) > 0 {
+				ps = append(ps, p)
+			}
+		case "tbl":
+			t := new(Table)
+			for _, row := range n.children {
+				if row.Name.Local != "tr" {
+					continue
+				}
+				var cells []Cell
+				for _, tc := range row.children {
+					if tc.Name.Local != "tc" {
+						continue
+					}
+					pr := tc.child("tcPr")
+					width, _ := strconv.ParseUint(pr.child("tcW").w("w"), 10, 32)
+					span, _ := strconv.ParseUint(pr.child("gridSpan").w("val"), 10, 16)
+					merge := ""
+					if v := pr.child("vMerge"); v != nil {
+						merge = v.w("val")
+						if merge == "" {
+							merge = "continue"
+						}
+					}
+					content, e := r.blocks(tc)
+					if e != nil {
+						return nil, e
+					}
+					cells = append(cells, Cell{Width: uint32(width), Span: uint16(span), Merge: merge, Content: content})
+				}
+				t.Rows = append(t.Rows, cells)
+			}
+			ps = append(ps, &Paragraph{Table: t})
+		case "sdt", "sdtContent", "customXml", "ins", "del":
+			children, e := r.blocks(n)
+			if e != nil {
+				return nil, e
+			}
+			ps = append(ps, children...)
+		}
+	}
+	return ps, nil
+}
+func readParagraphFormat(p *Paragraph, pr *xnode) {
+	if pr == nil {
+		return
+	}
+	f := &p.Format
+	for _, n := range pr.children {
+		v := n.w("val")
+		on := v != "false" && v != "0" && v != "off"
+		intVal := func(k string) int32 { x, _ := strconv.ParseInt(n.w(k), 10, 32); return int32(x) }
+		opt := func(k string) *int32 {
+			if n.w(k) == "" {
+				return nil
+			}
+			return new(intVal(k))
+		}
+		switch n.Name.Local {
+		case "pStyle":
+			p.Style = v
+			if v == "Title" {
+				p.Heading = new(uint8(0))
+			} else if len(v) == 8 && strings.HasPrefix(v, "Heading") && v[7] >= '1' && v[7] <= '9' {
+				p.Heading = new(v[7] - '0')
+			}
+		case "numPr":
+			level, _ := strconv.ParseUint(n.child("ilvl").w("val"), 10, 8)
+			p.List = &ListItem{Level: uint8(level)}
+		case "jc":
+			f.Alignment = v
+		case "textAlignment":
+			f.TextAlignment = v
+		case "keepNext":
+			f.KeepNext = on
+		case "keepLines":
+			f.KeepLines = on
+		case "pageBreakBefore":
+			f.PageBreakBefore = on
+		case "widowControl":
+			f.WidowControl = &on
+		case "contextualSpacing":
+			f.ContextualSpacing = on
+		case "bidi":
+			f.Bidi = on
+		case "shd":
+			f.Fill = n.w("fill")
+		case "spacing":
+			f.Before = opt("before")
+			f.After = opt("after")
+			f.Spacing = opt("line")
+			f.LineRule = n.w("lineRule")
+		case "ind":
+			f.Indentation = &Indentation{Left: intVal("left"), Right: intVal("right"), FirstLine: intVal("firstLine"), Hanging: intVal("hanging"), FirstLineChars: intVal("firstLineChars")}
+		}
+	}
+}
+func (r *wordPart) paragraph(n *xnode) (*Paragraph, error) {
+	p := new(Paragraph)
+	readParagraphFormat(p, n.child("pPr"))
+	starts := map[string]int{}
+	var field strings.Builder
+	var inspect func(*xnode, *Link, *Revision) error
+	inspect = func(v *xnode, l *Link, rev *Revision) error {
+		if v.Name.Space == mathNS {
+			if v.Name.Local == "f" {
+				p.Formula = append(p.Formula, Atom{"fraction", v.find(mathNS, "num").content(mathNS), v.find(mathNS, "den").content(mathNS)})
+				return nil
+			}
+			if v.Name.Local == "t" {
+				p.Formula = append(p.Formula, Atom{Kind: "id", Value: string(v.text)})
+				return nil
+			}
+		} else if v.Name.Space == wordNS {
+			switch v.Name.Local {
+			case "commentRangeStart":
+				starts[v.w("id")] = len(p.Runs)
+				return nil
+			case "commentRangeEnd":
+				id := v.w("id")
+				start, ok := starts[id]
+				c := r.comments[id]
+				if ok && c != nil && start < len(p.Runs) {
+					c.Span = len(p.Runs) - start
+					p.Runs[start].Comment = c
+					delete(r.comments, id)
+				}
+				return nil
+			case "pPr", "rPr", "sdtPr":
+				return nil
+			case "hyperlink":
+				if dest := v.w("anchor"); dest != "" {
+					l = &Link{Target: dest, Internal: true}
+				} else if ref := r.refs[v.get(relNS, "id")]; ref.external && ref.kind == "hyperlink" {
+					l = &Link{Target: ref.target}
+				}
+			case "ins", "del":
+				rev = &Revision{Author: v.w("author"), Deleted: v.Name.Local == "del", Date: v.w("date")}
+			case "r":
+				var f Font
+				if pr := v.child("rPr"); pr != nil {
+					for _, c := range pr.children {
+						readFont(&f, c.StartElement)
+					}
+				}
+				for _, c := range v.children {
+					if c.Name.Space != wordNS {
+						continue
+					}
+					value := string(c.text)
+					switch c.Name.Local {
+					case "br", "cr":
+						if c.w("type") == "page" {
+							p.PageBreak = true
+						} else {
+							p.LineBreak()
+						}
+						continue
+					case "tab":
+						value = "\t"
+					case "softHyphen":
+						value = "\u00ad"
+					case "noBreakHyphen":
+						value = "\u2011"
+					case "instrText":
+						field.WriteString(value)
+						continue
+					case "ruby":
+						p.Ruby = &Ruby{Base: c.child("rubyBase").content(wordNS), Annotation: c.child("rt").content(wordNS), Alignment: c.child("rubyPr").child("rubyAlign").w("val")}
+						continue
+					case "footnoteReference", "endnoteReference":
+						kind := strings.TrimSuffix(c.Name.Local, "Reference")
+						id := c.w("id")
+						runs, found := r.notes[kind][id]
+						if !found {
+							return errors.New("word: missing note")
+						}
+						delete(r.notes[kind], id)
+						p.Runs = append(p.Runs, Run{Note: &Note{Endnote: kind == "endnote", Runs: runs}})
+						continue
+					case "pict", "drawing":
+						if box := c.find(wordNS, "txbxContent"); box != nil {
+							ps, e := r.blocks(box)
+							if e != nil {
+								return e
+							}
+							p.TextBox = &TextBox{Frame: Frame{Width: 140, Height: 90}, Content: ps}
+							continue
+						}
+						if r.skip {
+							p.SkippedImage = true
+							continue
+						}
+						id := c.find("urn:schemas-microsoft-com:vml", "imagedata").get(relNS, "id")
+						if id == "" {
+							id = c.find("http://schemas.openxmlformats.org/drawingml/2006/main", "blip").get(relNS, "embed")
+						}
+						if rel := r.refs[id]; rel.kind == "image" && !rel.external {
+							raw := r.t.parts[rel.target]
+							if len(raw) > r.budget {
+								return ErrLimit
+							}
+							r.budget -= len(raw)
+							pic, e := NewPicture(raw, Frame{})
+							if e != nil {
+								return e
+							}
+							p.Picture = pic
+						}
+						continue
+					case "t", "delText":
+					default:
+						continue
+					}
+					if l != nil {
+						if len(l.Target) > r.budget {
+							return ErrLimit
+						}
+						r.budget -= len(l.Target)
+					}
+					p.Runs = append(p.Runs, Run{Text: value, Font: f, Link: l, Revision: rev})
+				}
+				return nil
+			}
+		}
+		for _, c := range v.children {
+			if e := inspect(c, l, rev); e != nil {
+				return e
+			}
+		}
+		return nil
+	}
+	if e := inspect(n, nil, nil); e != nil {
+		return nil, e
+	}
+	if field.Len() > 0 {
+		p.Preserve = "{" + strings.TrimSpace(field.String()) + "}"
+	}
+	if p.Ruby != nil && p.Ruby.Base == "" && p.Ruby.Annotation == "" {
+		return nil, errors.New("word: empty ruby")
+	}
+	return p, nil
+}
+
+// ReadDOCX opens a Word document with these package and image settings.
+func (o ReadOptions) ReadDOCX(data []byte) (*Document, error) {
+	t, e := o.Limits.openPackage(data, false)
+	if e != nil {
+		return nil, e
+	}
+	d := new(Document)
+	if e = d.Settings.read(t.parts["word/settings.xml"]); e != nil {
+		return nil, e
+	}
+	for _, name := range []string{"docProps/core.xml", "docProps/app.xml"} {
+		if e = d.Properties.read(t.parts[name]); e != nil {
+			return nil, e
+		}
+	}
+	r := docInput{t: t, skip: o.SkipImages, budget: maxOutput, comments: map[string]*Comment{}, notes: make(map[string]map[string][]Run)}
+	root, part, e := r.part(t.stories[0])
+	if e != nil {
+		return nil, e
+	}
+	body := root.child("body")
+	if body == nil {
+		return nil, errors.New("word: missing body")
+	}
+	if e = r.auxiliary(part.refs); e != nil {
+		return nil, e
+	}
+	var s *Section
+	for _, block := range body.children {
+		if s == nil {
+			s = d.Section()
+		}
+		ps, e := part.blocks(&xnode{children: []*xnode{block}})
+		if e != nil {
+			return nil, e
+		}
+		s.Paragraphs = append(s.Paragraphs, ps...)
+		sect := block
+		if block.Name.Local != "sectPr" {
+			sect = block.child("pPr").child("sectPr")
+		}
+		if sect == nil {
+			continue
+		}
+		for _, item := range sect.children {
+			v := item.StartElement
+			switch v.Name.Local {
+			case "headerReference", "footerReference":
+				rel := part.refs[item.get(relNS, "id")]
+				if rel.external || rel.target == "" {
+					continue
+				}
+				story, source, e := r.part(rel.target)
+				if e != nil {
+					return nil, e
+				}
+				content, e := source.blocks(story)
+				if e != nil {
+					return nil, e
+				}
+				if e = s.SetStory(v.Name.Local == "footerReference", item.w("type"), content); e != nil {
+					return nil, e
+				}
+			case "pgSz":
+				if s != nil {
+					s.Page.Width = number(v, "w", s.Page.Width)
+					s.Page.Height = number(v, "h", s.Page.Height)
+				}
+			case "type":
+				if s != nil {
+					s.Page.BreakType = attr(v, "val")
+				}
+			case "vAlign":
+				if s != nil {
+					s.Page.Vertical = attr(v, "val")
+				}
+			case "pgNumType":
+				if s != nil && attr(v, "start") != "" {
+					s.Page.NumberStart = new(number(v, "start", 1))
+				}
+			case "pgMar":
+				if s != nil {
+					s.Page.HeaderHeight = number(v, "header", 720)
+					s.Page.FooterHeight = number(v, "footer", 720)
+					s.Page.Gutter = number(v, "gutter", 0)
+					for i, k := range []string{"top", "right", "bottom", "left"} {
+						s.Page.Margins[i] = number(v, k, 1440)
+					}
+				}
+			case "cols":
+				if s != nil {
+					n := number(v, "num", 1)
+					if n <= 65535 {
+						s.Page.Columns = uint16(n)
+					}
+					s.Page.Gap = number(v, "space", 720)
+				}
+			}
+		}
+		s = nil
+	}
+	return d, nil
+}

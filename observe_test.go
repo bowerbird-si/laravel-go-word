@@ -16,6 +16,10 @@ import (
 )
 
 type recipe struct {
+	Reader struct {
+		ImageLoading *bool
+		ReadDataOnly *bool
+	}
 	Writer         Writer
 	MissingPicture bool
 	Note           *NoteNumbering
@@ -515,7 +519,11 @@ func observe(v recipe) (map[string]any, error) {
 	if v.Read == "" {
 		return meta, os.WriteFile(v.Out, data, 0600)
 	}
-	d, e = Format(v.Read).Read(bytes.NewReader(data))
+	if v.Read == "Word2007" {
+		d, e = ReadOptions{SkipImages: v.Reader.ImageLoading != nil && !*v.Reader.ImageLoading}.ReadDOCX(data)
+	} else {
+		d, e = Format(v.Read).Read(bytes.NewReader(data))
+	}
 	if e != nil {
 		return map[string]any{"error": "Exception"}, nil
 	}
@@ -545,7 +553,11 @@ func observe(v recipe) (map[string]any, error) {
 		}
 		meta["inspect"] = map[string]any{"Settings.Zoom": zoom, "DocInfo.Title": d.Properties.Title, "DocInfo.Creator": d.Properties.Creator, "DocInfo.Subject": d.Properties.Subject}
 	}
-	meta["read"] = sections
+	if v.Read == "Word2007" {
+		meta["structure"] = observedSections(d)
+	} else {
+		meta["read"] = sections
+	}
 	return meta, nil
 }
 func TestObserve(t *testing.T) {
@@ -603,4 +615,67 @@ func TestObserve(t *testing.T) {
 	if e = sc.Err(); e != nil {
 		t.Fatal(e)
 	}
+}
+func observedRuns(runs []Run) []any {
+	var out []any
+	for _, r := range runs {
+		f := r.Font
+		var link, edit, note any
+		if r.Link != nil {
+			link = r.Link.Target
+		}
+		if r.Revision != nil {
+			op := "INSERTED"
+			if r.Revision.Deleted {
+				op = "DELETED"
+			}
+			edit = []string{op, r.Revision.Author}
+		}
+		if r.Note != nil {
+			kind := "Footnote"
+			if r.Note.Endnote {
+				kind = "Endnote"
+			}
+			note = []any{kind, observedRuns(r.Note.Runs)}
+		}
+		out = append(out, []any{r.Text, f.Bold, f.Italic, f.Size, f.Colour, r.LineBreak, link, edit, note})
+	}
+	return out
+}
+func observedBlocks(ps []*Paragraph) []any {
+	var out []any
+	for _, p := range ps {
+		var rows, atoms []any
+		var list, ruby, box any
+		if p.Table != nil {
+			for _, row := range p.Table.Rows {
+				var cells []any
+				for _, c := range row {
+					cells = append(cells, []any{c.Width, observedBlocks(c.Content)})
+				}
+				rows = append(rows, cells)
+			}
+		}
+		if p.List != nil {
+			list = p.List.Level
+		}
+		if p.Ruby != nil {
+			ruby = []string{p.Ruby.Base, p.Ruby.Annotation}
+		}
+		if p.TextBox != nil {
+			box = observedBlocks(p.TextBox.Content)
+		}
+		for _, a := range p.Formula {
+			atoms = append(atoms, []string{a.Kind, a.Value, a.Second})
+		}
+		out = append(out, map[string]any{"runs": observedRuns(p.Runs), "rows": rows, "page": p.PageBreak, "level": list, "heading": p.Heading, "picture": p.Picture != nil, "skipped": p.SkippedImage, "ruby": ruby, "field": p.Preserve, "math": atoms, "box": box})
+	}
+	return out
+}
+func observedSections(d *Document) []any {
+	var out []any
+	for _, s := range d.Sections {
+		out = append(out, map[string]any{"body": observedBlocks(s.Paragraphs), "header": observedBlocks(s.Header), "footer": observedBlocks(s.Footer), "firstHeader": observedBlocks(s.FirstHeader), "firstFooter": observedBlocks(s.FirstFooter), "evenHeader": observedBlocks(s.EvenHeader), "evenFooter": observedBlocks(s.EvenFooter)})
+	}
+	return out
 }
