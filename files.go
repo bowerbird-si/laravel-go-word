@@ -1,9 +1,14 @@
 package word
 
 import (
+	"bytes"
+	"encoding/xml"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 )
 
 // OpenTemplateFile reads a DOCX from an application-selected path.
@@ -44,4 +49,110 @@ func (t *Template) SaveAs(path string) error {
 		return closeErr
 	}
 	return os.Rename(name, path)
+}
+
+// Parts returns package member names in lexical order.
+func (t *Template) Parts() []string {
+	names := make([]string, 0, len(t.parts))
+	for n := range t.parts {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Part returns a private copy. No paths or links are followed.
+func (t *Template) Part(name string) ([]byte, bool) {
+	v, ok := t.parts[name]
+	return bytes.Clone(v), ok
+}
+
+// ReplacePart replaces a trusted package member and reloads the package before committing.
+func (t *Template) ReplacePart(name string, data []byte) error {
+	if _, ok := t.parts[name]; !ok {
+		return errors.New("word: missing part")
+	}
+	if len(data) > t.limits.EntryBytes {
+		return &LimitError{"entry bytes", t.limits.EntryBytes}
+	}
+	parts := make(map[string][]byte, len(t.parts))
+	for n, b := range t.parts {
+		parts[n] = b
+	}
+	parts[name] = data
+	b, e := pack(parts)
+	if e != nil {
+		return e
+	}
+	updated, e := t.limits.openPackage(b, false)
+	if e != nil {
+		return e
+	}
+	t.parts, t.stories = updated.parts, updated.stories
+	return nil
+}
+
+// WithTemporaryFile supplies a private DOCX path for the callback's lifetime.
+func (t *Template) WithTemporaryFile(dir string, use func(string) error) error {
+	if use == nil {
+		return errors.New("word: missing file callback")
+	}
+	data, e := t.Save()
+	if e != nil {
+		return e
+	}
+	file, e := os.CreateTemp(dir, "word-*.docx")
+	if e != nil {
+		return e
+	}
+	name := file.Name()
+	defer os.Remove(name)
+	_, e = file.Write(data)
+	closed := file.Close()
+	if e != nil {
+		return e
+	}
+	if closed != nil {
+		return closed
+	}
+	return use(name)
+}
+
+// RejectActiveContent rejects declared external relationships, macros, controls
+// and embedded packages. This check is not a general document sanitizer.
+func (t *Template) RejectActiveContent() error {
+	reject := errors.New("word: disallowed template content")
+	for n, b := range t.parts {
+		key := strings.ToLower(n)
+		if strings.Contains(key, "vbaproject") || strings.Contains(key, "/activex/") || strings.Contains(key, "/embeddings/") {
+			return reject
+		}
+		if key != "[content_types].xml" && !strings.HasSuffix(key, ".rels") {
+			continue
+		}
+		e := walkXML(b, func(tok xml.Token, _, _ int) error {
+			if v, ok := tok.(xml.StartElement); ok {
+				for _, a := range v.Attr {
+					value := strings.ToLower(a.Value)
+					switch a.Name.Local {
+					case "TargetMode":
+						if value != "internal" {
+							return reject
+						}
+					case "Type", "ContentType":
+						for _, marker := range []string{"vbaproject", "macroenabled", "activex", "oleobject", "/relationships/package", "/relationships/control"} {
+							if strings.Contains(value, marker) {
+								return reject
+							}
+						}
+					}
+				}
+			}
+			return nil
+		})
+		if e != nil {
+			return e
+		}
+	}
+	return nil
 }
