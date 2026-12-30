@@ -130,6 +130,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 		m.add("<w:p><w:pPr>")
 		m.property("pStyle", p.Style)
 		m.add("</w:pPr>")
+        m.formula(p.Formula)
 		if p.Chart != nil {
 			m.chartID++
 			p.Chart.inline(m, m.chartID)
