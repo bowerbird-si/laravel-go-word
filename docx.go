@@ -137,9 +137,13 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 				continue
 			}
 		}
-		m.add("<w:p><w:pPr>")
-		m.property("pStyle", p.Style)
-		m.add("</w:pPr>")
+		if len(p.Formula) > 0 && p.Style == "" {
+			m.add("<w:p><w:r><w:rPr/></w:r>")
+		} else {
+			m.add("<w:p><w:pPr>")
+			m.property("pStyle", p.Style)
+			m.add("</w:pPr>")
+		}
 		m.formula(p.Formula)
 		if p.Chart != nil {
 			m.chartID++

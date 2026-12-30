@@ -17,7 +17,7 @@ func TestODT(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if z.File[0].Name != "mimetype" || z.File[0].Method != zip.Store {
+	if z.File[0].Name != "mimetype" || z.File[0].Method != zip.Store || z.File[0].Flags&8 != 0 || !bytes.HasPrefix(b[38:], []byte(odMime+"PK\x03\x04")) {
 		t.Fatal("mimetype")
 	}
 	out, e := ReadODT(b)

@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"strconv"
 	"strings"
 )
@@ -14,18 +15,46 @@ import (
 func (d *Document) ODT() ([]byte, error) {
 	var styles, body markup
 	index := 0
+	var objects []string
+	var manifest markup
+	manifest.add(strings.TrimSuffix(odManifest, "</manifest:manifest>"))
+	para, objectBytes := 0, 0
 	styles.add("<office:document-content " + odNS + "><office:automatic-styles>")
 	body.add("<office:body><office:text><text:tracked-changes/>")
 	for i, s := range d.Sections {
 		if s == nil {
 			return nil, errors.New("word: nil section")
 		}
-		body.format(`<text:section text:name="Section%d">`, i+1)
+		body.format(`<text:section text:name="Section%d" text:style-name="Section%d"><text:p text:style-name="SB%d"/>`, i+1, i+1, i+1)
+		styles.format(`<style:style style:name="Section%d" style:family="section"/><style:style style:name="SB%d" style:family="paragraph"/>`, i+1, i+1)
 		for _, p := range s.Paragraphs {
 			if p == nil {
 				return nil, errors.New("word: nil paragraph")
 			}
-			body.add("<text:p>")
+			if len(p.Formula) > 0 {
+				id := len(objects)
+				if id >= 4090 {
+					return nil, ErrLimit
+				}
+				xml, e := mathML(p.Formula)
+				if e != nil {
+					return nil, e
+				}
+				objectBytes += len(xml)
+				if objectBytes > maxOutput {
+					return nil, ErrLimit
+				}
+				objects = append(objects, xml)
+				manifest.format(`<manifest:file-entry manifest:full-path="Formula%d/" manifest:media-type="application/vnd.oasis.opendocument.formula"/><manifest:file-entry manifest:full-path="Formula%d/content.xml" manifest:media-type="text/xml"/>`, id, id)
+				styles.format(`<style:style style:name="OB%d" style:family="paragraph"/>`, id)
+				body.format(`<text:p text:style-name="OB%d"><draw:frame text:anchor-type="as-char"><draw:object xlink:href="Formula%d" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame></text:p>`, id, id)
+				if len(p.Runs) == 0 {
+					continue
+				}
+			}
+			para++
+			styles.format(`<style:style style:name="P%d" style:family="paragraph"/>`, para)
+			body.format(`<text:p text:style-name="P%d">`, para)
 			for _, r := range p.Runs {
 				index++
 				f := r.Font
@@ -75,7 +104,7 @@ func (d *Document) ODT() ([]byte, error) {
 	}
 	styles.add("</office:automatic-styles>")
 	body.add("</office:text></office:body></office:document-content>")
-	if styles.err != nil || body.err != nil || styles.Len()+body.Len() > maxOutput {
+	if styles.err != nil || body.err != nil || styles.Len()+body.Len()+objectBytes+manifest.Len() > maxOutput {
 		return nil, ErrLimit
 	}
 	var buf bytes.Buffer
@@ -88,10 +117,22 @@ func (d *Document) ODT() ([]byte, error) {
 		_, e = w.Write([]byte(value))
 		return e
 	}
-	if e := write("mimetype", odMime, zip.Store); e != nil {
+	// ODF sniffers expect the MIME value immediately after a complete local header.
+	mime := []byte(odMime)
+	w, e := z.CreateRaw(&zip.FileHeader{Name: "mimetype", Method: zip.Store, ReaderVersion: 10, CreatorVersion: 20, CRC32: crc32.ChecksumIEEE(mime), CompressedSize64: uint64(len(mime)), UncompressedSize64: uint64(len(mime))})
+	if e != nil {
 		return nil, e
 	}
-	if e := write("META-INF/manifest.xml", odManifest, zip.Deflate); e != nil {
+	if _, e = w.Write(mime); e != nil {
+		return nil, e
+	}
+	manifest.add("</manifest:manifest>")
+	for id, xml := range objects {
+		if e := write(fmt.Sprintf("Formula%d/content.xml", id), xml, zip.Deflate); e != nil {
+			return nil, e
+		}
+	}
+	if e := write("META-INF/manifest.xml", manifest.String(), zip.Deflate); e != nil {
 		return nil, e
 	}
 	if e := write("content.xml", styles.String()+body.String(), zip.Deflate); e != nil {
@@ -128,6 +169,7 @@ func ReadODT(data []byte) (*Document, error) {
 	d := new(Document)
 	var s *Section
 	var p *Paragraph
+	var sectionBreak bool
 	var f Font
 	var stack []Font
 	styles := map[string]Font{}
@@ -174,6 +216,7 @@ func ReadODT(data []byte) (*Document, error) {
 					s = d.Section()
 				}
 				p = s.Paragraph()
+				sectionBreak = strings.HasPrefix(odAttr(v, textNS, "style-name"), "SB")
 				if v.Name.Local == "h" {
 					p.Style = "Heading" + odAttr(v, textNS, "outline-level")
 				}
@@ -205,6 +248,9 @@ func ReadODT(data []byte) (*Document, error) {
 			if v.Name.Space == textNS {
 				switch v.Name.Local {
 				case "p", "h":
+					if sectionBreak && p != nil && len(p.Runs) == 0 {
+						s.Paragraphs = s.Paragraphs[:len(s.Paragraphs)-1]
+					}
 					p = nil
 				case "span":
 					if len(stack) > 0 {

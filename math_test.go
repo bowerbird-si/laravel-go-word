@@ -26,3 +26,19 @@ func TestFraction(t *testing.T) {
 		t.Fatal("expected unsupported expression")
 	}
 }
+
+func TestFormulaObject(t *testing.T) {
+	var d Document
+	d.Section().Paragraph().Formula = []Atom{{"power", "y", "2"}, {"op", "<", ""}, {"fraction", "15", "24"}}
+	b, e := d.ODT()
+	if e != nil {
+		t.Fatal(e)
+	}
+	parts, e := unpack(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !strings.Contains(string(parts["Formula0/content.xml"]), "<msup><mi>y</mi><mn>2</mn></msup><mo>&lt;</mo><mfrac><mn>15</mn><mn>24</mn></mfrac>") || !strings.Contains(string(parts["META-INF/manifest.xml"]), "Formula0/content.xml") {
+		t.Fatal("missing MathML object")
+	}
+}

@@ -28,3 +28,39 @@ func (m *markup) formula(atoms []Atom) {
 	}
 	m.add("</m:oMath></m:oMathPara>")
 }
+
+func mathML(atoms []Atom) (string, error) {
+	var x markup
+	x.add(`<math xmlns="http://www.w3.org/1998/Math/MathML">`)
+	leaf := func(tag, value string) { x.add("<" + tag + ">"); x.literal(value); x.add("</" + tag + ">") }
+	for _, a := range atoms {
+		switch a.Kind {
+		case "id":
+			leaf("mi", a.Value)
+		case "op":
+			leaf("mo", a.Value)
+		case "num":
+			leaf("mn", a.Value)
+		case "fraction":
+			x.add("<mfrac>")
+			leaf("mn", a.Value)
+			leaf("mn", a.Second)
+			x.add("</mfrac>")
+		case "power":
+			x.add("<msup>")
+			leaf("mi", a.Value)
+			leaf("mn", a.Second)
+			x.add("</msup>")
+		default:
+			return "", errors.New("word: unknown formula atom")
+		}
+		if x.err != nil {
+			return "", x.err
+		}
+		if x.Len() > 32<<20 {
+			return "", ErrLimit
+		}
+	}
+	x.add("</math>")
+	return x.String(), x.err
+}
