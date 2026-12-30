@@ -46,6 +46,8 @@ func chartTitle(m *markup, title string) {
 
 // Chart describes an inline chart. For example, Chart{Kind:"bar",Series:data}.
 type Chart struct {
+	Colors                                               []string
+	ThreeD                                               bool
 	Labels                                               DataLabels
 	CategoryTitle, ValueTitle                            string
 	GridX, GridY, ShowAxisLabels                         bool
@@ -63,6 +65,9 @@ func (c *Chart) xml() ([]byte, error) {
 	var m markup
 	m.format(`<c:chartSpace xmlns:c="%s" xmlns:a="%s"><c:chart>`, chartNS, drawingNS)
 	chartTitle(&m, c.Title)
+	if c.Title == "" {
+		m.add(`<c:autoTitleDeleted val="1"/>`)
+	}
 	kind := c.Kind
 	group := "clustered"
 	if strings.HasPrefix(kind, "percent_stacked_") {
@@ -92,7 +97,11 @@ func (c *Chart) xml() ([]byte, error) {
 		kind = "pie"
 	}
 	axes := kind != "pie" && kind != "doughnut"
-	m.add("<c:plotArea><c:layout/><c:" + kind + "Chart>" + extra)
+	tagName := kind
+	if c.ThreeD && kind != "radar" && kind != "scatter" && kind != "doughnut" {
+		tagName += "3D"
+	}
+	m.add("<c:plotArea><c:layout/><c:" + tagName + "Chart>" + extra)
 	if axes {
 		m.add(`<c:varyColors val="0"/>`)
 	} else {
@@ -101,12 +110,28 @@ func (c *Chart) xml() ([]byte, error) {
 	if len(c.Series) == 0 {
 		return nil, errors.New("word: missing chart series")
 	}
+	point := 0
 	for i, s := range c.Series {
+		if len(s.Values) == 0 && len(s.Categories) == 0 {
+			return nil, errors.New("word: missing chart data")
+		}
 		m.format(`<c:ser><c:idx val="%d"/><c:order val="%d"/>`, i, i)
 		if s.Name != "" {
 			m.add("<c:tx><c:v>")
 			m.literal(s.Name)
 			m.add("</c:v></c:tx>")
+		}
+		if kind == "scatter" {
+			m.add("<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>")
+		} else if len(c.Colors) > 0 {
+			for j := range s.Values {
+				color := c.Colors[point%len(c.Colors)]
+				point++
+				if !validColour(color) {
+					return nil, errors.New("word: invalid chart colour")
+				}
+				m.format(`<c:dPt><c:idx val="%d"/><c:spPr><a:solidFill><a:srgbClr val="%s"/></a:solidFill></c:spPr></c:dPt>`, j, color)
+			}
 		}
 		c.Labels.write(&m)
 		x, y, lit := "cat", "val", "strLit"
@@ -135,13 +160,16 @@ func (c *Chart) xml() ([]byte, error) {
 		}
 		m.add("</c:numLit></c:" + y + "></c:ser>")
 	}
+	if kind == "bar" && group != "clustered" && !c.ThreeD {
+		m.add(`<c:overlap val="100"/>`)
+	}
 	if kind == "doughnut" {
 		m.add(`<c:holeSize val="75"/>`)
 	}
 	if axes {
 		m.add(`<c:axId val="1"/><c:axId val="2"/>`)
 	}
-	m.add("</c:" + kind + "Chart>")
+	m.add("</c:" + tagName + "Chart>")
 	if axes {
 		for i, pos := range []string{"b", "l"} {
 			tag := "valAx"
@@ -149,10 +177,14 @@ func (c *Chart) xml() ([]byte, error) {
 				tag = "catAx"
 			}
 			m.format(`<c:%s><c:axId val="%d"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="%s"/>`, tag, i+1, pos)
-			if []bool{c.GridX, c.GridY}[i] {
+			if kind == "radar" || []bool{c.GridX, c.GridY}[i] {
 				m.add("<c:majorGridlines/>")
 			}
-			chartTitle(&m, []string{c.CategoryTitle, c.ValueTitle}[i])
+			if title := []string{c.CategoryTitle, c.ValueTitle}[i]; title != "" {
+				m.add(`<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr lang="en-US"/><a:t>`)
+				m.literal(title)
+				m.add(`</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`)
+			}
 			tick := c.MajorTick
 			switch tick {
 			case "in", "out", "cross":
@@ -166,7 +198,11 @@ func (c *Chart) xml() ([]byte, error) {
 					label = "nextTo"
 				}
 			}
-			m.format(`<c:majorTickMark val="%s"/><c:minorTickMark val="none"/><c:tickLblPos val="%s"/><c:crossAx val="%d"/><c:crosses val="autoZero"/></c:%s>`, tick, label, 2-i, tag)
+			m.format(`<c:majorTickMark val="%s"/><c:minorTickMark val="none"/><c:tickLblPos val="%s"/><c:spPr><a:ln><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></c:spPr><c:crossAx val="%d"/><c:crosses val="autoZero"/>`, tick, label, 2-i)
+			if tag == "catAx" {
+				m.add(`<c:auto val="1"/>`)
+			}
+			m.add("</c:" + tag + ">")
 		}
 	}
 	m.add("</c:plotArea>")
@@ -174,7 +210,7 @@ func (c *Chart) xml() ([]byte, error) {
 	case "b", "r", "t", "l", "tr":
 		m.format(`<c:legend><c:legendPos val="%s"/></c:legend>`, c.Legend)
 	}
-	m.add("</c:chart></c:chartSpace>")
+	m.add("</c:chart><c:spPr><a:ln><a:noFill/></a:ln></c:spPr></c:chartSpace>")
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -188,5 +224,5 @@ func (c *Chart) inline(m *markup, id int) {
 	if h == 0 {
 		h = 1000000
 	}
-	m.format(`<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="%s" xmlns:c="%s"><wp:extent cx="%d" cy="%d"/><wp:docPr id="%d" name="Chart %d"/><a:graphic><a:graphicData uri="%s"><c:chart r:id="chart%d"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`, drawingNS, chartNS, w, h, id, id, chartNS, id)
+	m.format(`<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="%s" xmlns:c="%s"><wp:extent cx="%d" cy="%d"/><wp:docPr id="%d" name="Chart%d"/><a:graphic><a:graphicData uri="%s"><c:chart r:id="chart%d"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`, drawingNS, chartNS, w, h, id, id+6, chartNS, id)
 }

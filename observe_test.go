@@ -89,6 +89,7 @@ type recipePara struct {
 	Border  *uint16
 	Runs    [][]any
 	Chart   []any
+	Series  [][]any
 	Formula [][]any
 }
 
@@ -230,6 +231,17 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 			if len(args) > 3 {
 				style, _ := args[3].(map[string]any)
 				c.Title = str(style["title"])
+				c.GridY = style["showGridY"] == true
+				c.ShowAxisLabels = style["showAxisLabels"] == true
+				c.CategoryTitle = str(style["categoryAxisTitle"])
+				c.ValueTitle = str(style["valueAxisTitle"])
+				c.ThreeD = style["3d"] == true
+				labels, _ := style["dataLabelOptions"].(map[string]any)
+				c.Labels.Percent = labels["showPercent"] == true
+				colors, _ := style["colors"].([]any)
+				for _, x := range colors {
+					c.Colors = append(c.Colors, str(x))
+				}
 				if style["showLegend"] == true {
 					c.Legend = str(style["legendPosition"])
 				}
@@ -248,6 +260,16 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 				}
 			}
 			c.Series = []Series{s}
+			for _, more := range v.Series {
+				data := Series{Name: str(more[2])}
+				for _, x := range more[0].([]any) {
+					data.Categories = append(data.Categories, fmt.Sprint(x))
+				}
+				for _, y := range more[1].([]any) {
+					data.Values = append(data.Values, y.(float64))
+				}
+				c.Series = append(c.Series, data)
+			}
 			p.Chart = c
 		}
 		for _, a := range v.Formula {
@@ -588,7 +610,7 @@ func TestObserve(t *testing.T) {
 			if errors.Is(e, ErrFormat) {
 				kind = "Exception"
 			}
-			if e.Error() == "word: invalid shape" {
+			if e.Error() == "word: missing chart data" || e.Error() == "word: invalid shape" {
 				kind = "InvalidArgumentException"
 			}
 			if e.Error() == "word: invalid object" {

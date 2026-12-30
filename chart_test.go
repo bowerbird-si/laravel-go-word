@@ -41,3 +41,25 @@ func TestTemplateChart(t *testing.T) {
 		t.Fatal(vars, e)
 	}
 }
+
+func TestPalette(t *testing.T) {
+	var d Document
+	c := &Chart{Kind: "pie", ThreeD: true, Colors: []string{"123456", "abcdef"}, Series: []Series{{Categories: []string{"X", "Y", "Z"}, Values: []float64{1, 2, 3}}}}
+	d.Section().Paragraph().Chart = c
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	parts, e := unpack(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	x := string(parts["word/charts/chart1.xml"])
+	if !strings.Contains(x, "<c:pie3DChart>") || strings.Count(x, "123456") != 2 || strings.Count(x, "abcdef") != 1 {
+		t.Fatal(x)
+	}
+	c.Colors = []string{"invalid"}
+	if _, e = d.DOCX(); e == nil {
+		t.Fatal("invalid color")
+	}
+}

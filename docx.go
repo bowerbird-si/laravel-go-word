@@ -193,7 +193,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 				continue
 			}
 		}
-		if p.Picture != nil && p.Picture.Watermark || len(p.Runs) == 1 && p.Runs[0].Link != nil && !p.Runs[0].HTMLLink && p.Style == "" && p.List == nil && reflect.DeepEqual(p.Format, ParagraphFormat{}) {
+		if p.Chart != nil && p.Style == "" && reflect.DeepEqual(p.Format, ParagraphFormat{}) || p.Picture != nil && p.Picture.Watermark || len(p.Runs) == 1 && p.Runs[0].Link != nil && !p.Runs[0].HTMLLink && p.Style == "" && p.List == nil && reflect.DeepEqual(p.Format, ParagraphFormat{}) {
 			m.add("<w:p>")
 		} else if len(p.Formula) > 0 && p.Style == "" {
 			m.add("<w:p><w:r><w:rPr/></w:r>")
