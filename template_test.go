@@ -62,3 +62,26 @@ func TestFailedEditsPreserveValues(t *testing.T) {
 		t.Fatal("edits committed", e)
 	}
 }
+func TestSequential(t *testing.T) {
+	var d Document
+	d.Section().Text("${x} ${y}")
+	b, e := d.DOCX()
+	if e != nil {
+		t.Fatal(e)
+	}
+	w, e := OpenTemplate(b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = w.SetValues([][2]string{{"x", "${y}"}, {"y", "done"}}); e != nil {
+		t.Fatal(e)
+	}
+	b, e = w.Save()
+	if e != nil {
+		t.Fatal(e)
+	}
+	doc, e := ReadDOCX(b)
+	if e != nil || doc.Sections[0].Paragraphs[0].Runs[0].Text != "done done" {
+		t.Fatal(e)
+	}
+}

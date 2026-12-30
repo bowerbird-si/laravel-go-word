@@ -336,7 +336,10 @@ func (t *Template) scan(data []byte, visit func(string) (string, bool)) ([]byte,
 				}
 				first = false
 				m.literal(line)
-				if m.Len() > 32<<20 || m.err != nil {
+				if m.err != nil {
+					return nil, m.err
+				}
+				if m.Len() > 32<<20 {
 					return nil, ErrLimit
 				}
 			}
@@ -417,3 +420,23 @@ func (t *Template) SetValue(name, value string, limit int) error {
 
 // Save returns the edited ZIP as a new byte slice.
 func (t *Template) Save() ([]byte, error) { return pack(t.parts) }
+
+// SetValues applies ordered replacement pairs atomically. Later names see earlier values.
+func (t *Template) SetValues(values [][2]string) error {
+	next := *t
+	work := uint64(512 << 20)
+	for _, pair := range values {
+		for _, part := range next.stories {
+			n := uint64(len(next.parts[part]))
+			if n > work {
+				return ErrLimit
+			}
+			work -= n
+		}
+		if e := next.SetValue(pair[0], pair[1], -1); e != nil {
+			return e
+		}
+	}
+	t.parts = next.parts
+	return nil
+}
