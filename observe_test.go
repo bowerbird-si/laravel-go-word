@@ -10,11 +10,12 @@ import (
 )
 
 type recipe struct {
-	Check    bool
-	Source   string
-	Extract  bool
-	Image    string
-	Sections []struct {
+	Numbering []Numbering
+	Check     bool
+	Source    string
+	Extract   bool
+	Image     string
+	Sections  []struct {
 		Body, Header, Footer []recipePara
 		Page                 struct {
 			PaperSize, Orientation                                                                                                                    string
@@ -29,6 +30,7 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	List                 *ListItem
 	Picture              *Frame
 	Watermark            bool
 	Tile                 string
@@ -66,7 +68,7 @@ func boolean(v any) *bool {
 func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
-		p := &Paragraph{Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
+		p := &Paragraph{List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
 		if v.Picture != nil {
 			data, err := os.ReadFile(v.Tile)
 			if err != nil {
@@ -155,7 +157,7 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 	return out
 }
 func observe(v recipe) (map[string]any, error) {
-	d := new(Document)
+	d := &Document{Numbering: v.Numbering}
 	for _, sec := range v.Sections {
 		s := d.Section()
 		s.Paragraphs = paragraphsFrom(sec.Body)

@@ -28,7 +28,7 @@ type ParagraphFormat struct {
 	BorderBottomSize                                                                   uint16
 }
 
-func (m *markup) paragraphFormat(f ParagraphFormat) {
+func (m *markup) paragraphFormat(f ParagraphFormat, list *ListItem) {
 	for _, p := range []struct {
 		k   string
 		set bool
@@ -39,6 +39,18 @@ func (m *markup) paragraphFormat(f ParagraphFormat) {
 	}
 	if f.WidowControl != nil && !*f.WidowControl {
 		m.property("widowControl", "0")
+	}
+	if list != nil {
+		if m.lists == nil {
+			m.err = ErrLimit
+			return
+		}
+		id, e := m.lists.resolve(*list)
+		if e != nil {
+			m.err = e
+			return
+		}
+		m.format(`<w:numPr><w:ilvl w:val="%d"/><w:numId w:val="%d"/></w:numPr>`, list.Level, id)
 	}
 	if f.BorderBottomSize != 0 {
 		m.format(`<w:pBdr><w:bottom w:val="single" w:sz="%d"/></w:pBdr>`, f.BorderBottomSize)

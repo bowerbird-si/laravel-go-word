@@ -18,6 +18,7 @@ const maxOutput = 128 << 20
 var ErrLimit = errors.New("word: resource limit exceeded")
 
 type markup struct {
+	lists    *numbering
 	pictures *pictures
 	rels     *markup
 	linkID   int
@@ -175,7 +176,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 		} else {
 			m.add("<w:p><w:pPr>")
 			m.property("pStyle", p.Style)
-			m.paragraphFormat(p.Format)
+			m.paragraphFormat(p.Format, p.List)
 			m.add("</w:pPr>")
 		}
 		if p.Picture != nil {
@@ -220,6 +221,7 @@ func (d *Document) DOCX() ([]byte, error) {
 	parts := map[string][]byte{"_rels/.rels": []byte(relsStart + relationship("doc", "officeDocument", "word/document.xml") + "</Relationships>")}
 	var body, styles, types, rels markup
 	body.rels = &rels
+	body.lists = &numbering{defs: append([]Numbering(nil), d.Numbering...)}
 	body.add(docStart)
 	types.add(typesStart)
 	rels.add(relsStart + relationship("styles", "styles", "styles.xml"))
@@ -294,6 +296,7 @@ func (d *Document) DOCX() ([]byte, error) {
 			name := id + ".xml"
 			var x, links markup
 			x.rels = &links
+			x.lists = body.lists
 			x.pictures = body.pictures
 			x.format(`<w:%s xmlns:w="%s">`, story.root, wordNS)
 			x.paragraphs(story.ps)
@@ -344,6 +347,15 @@ func (d *Document) DOCX() ([]byte, error) {
 		}
 	}
 	body.add("</w:body></w:document>")
+	if len(body.lists.defs) > 0 {
+		data, e := body.lists.xml()
+		if e != nil {
+			return nil, e
+		}
+		parts["word/numbering.xml"] = data
+		rels.add(relationship("numbering", "numbering", "numbering.xml"))
+		types.format(`<Override PartName="/word/numbering.xml" ContentType="%snumbering+xml"/>`, contentType)
+	}
 	types.add("</Types>")
 	rels.add("</Relationships>")
 	for name, m := range map[string]*markup{"word/document.xml": &body, "[Content_Types].xml": &types, "word/_rels/document.xml.rels": &rels} {

@@ -1,0 +1,138 @@
+package word
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// ListItem refers to a named scheme or legacy preset at a zero-based level.
+type ListItem struct {
+	Name   string
+	Preset int
+	Level  uint8
+}
+
+// Numbering defines one named sequence. Give independent sequences distinct names.
+type Numbering struct {
+	Name, Type string
+	Levels     []Level
+}
+
+// Level sets the marker text, counter and indentation for a numbering level.
+type Level struct {
+	Format, Text, Suffix, Font string
+	Start                      *uint32
+	Left, Hanging, TabPos      uint32
+}
+
+type numbering struct {
+	defs []Numbering
+	ids  map[int]int
+}
+
+func preset(kind int) Numbering {
+	n := Numbering{Type: "hybridMultilevel"}
+	for i := 0; i < 9; i++ {
+		l := Level{Format: "bullet", Text: "•", Left: uint32(i+1) * 720, Hanging: 360, TabPos: uint32(i+1) * 720}
+		switch kind {
+		case 1:
+			l.Text = "▪"
+		case 5:
+			l.Text = "○"
+		case 7:
+			if i == 0 {
+				l.Format = "decimal"
+				l.Text = "%1."
+			}
+		case 8:
+			l.Format = "decimal"
+			var parts []string
+			for j := 1; j <= i+1; j++ {
+				parts = append(parts, fmt.Sprintf("%%%d", j))
+			}
+			l.Text = strings.Join(parts, ".")
+		case 9:
+			l.Format = []string{"decimal", "lowerLetter", "lowerRoman"}[i%3]
+			l.Text = fmt.Sprintf("%%%d.", i+1)
+		}
+		n.Levels = append(n.Levels, l)
+	}
+	return n
+}
+func (n *numbering) resolve(item ListItem) (int, error) {
+	if item.Level >= 9 {
+		return 0, errors.New("word: invalid list depth")
+	}
+	if item.Name != "" {
+		for i, v := range n.defs {
+			if v.Name == item.Name && int(item.Level) < len(v.Levels) {
+				return i + 1, nil
+			}
+		}
+		return 0, errors.New("word: undefined numbering level")
+	}
+	switch item.Preset {
+	case 0, 1, 3, 5, 7, 8, 9:
+	default:
+		return 0, errors.New("word: unknown numbering preset")
+	}
+	if n.ids == nil {
+		n.defs = append(n.defs, preset(3))
+		n.ids = map[int]int{0: len(n.defs)}
+	}
+	if id := n.ids[item.Preset]; id > 0 {
+		return id, nil
+	}
+	n.defs = append(n.defs, preset(item.Preset))
+	n.ids[item.Preset] = len(n.defs)
+	return len(n.defs), nil
+}
+func (n *numbering) xml() ([]byte, error) {
+	var x markup
+	x.add(`<w:numbering xmlns:w="` + wordNS + `">`)
+	for i, d := range n.defs {
+		if len(d.Levels) == 0 || len(d.Levels) > 9 {
+			return nil, errors.New("word: invalid list levels")
+		}
+		switch d.Type {
+		case "singleLevel", "multilevel", "hybridMultilevel":
+		default:
+			return nil, errors.New("word: invalid list type")
+		}
+		x.format(`<w:abstractNum w:abstractNumId="%d">`, i+1)
+		x.property("multiLevelType", d.Type)
+		for j, l := range d.Levels {
+			x.format(`<w:lvl w:ilvl="%d">`, j)
+			start := uint32(1)
+			if l.Start != nil {
+				start = *l.Start
+			}
+			x.property("start", fmt.Sprint(start))
+			x.property("numFmt", l.Format)
+			suffix := l.Suffix
+			if suffix == "" {
+				suffix = "tab"
+			}
+			x.property("suff", suffix)
+			x.property("lvlText", l.Text)
+			x.format(`<w:pPr><w:tabs><w:tab w:val="num" w:pos="%d"/></w:tabs><w:ind w:left="%d"`, l.TabPos, l.Left)
+			if l.Hanging != 0 {
+				x.format(` w:hanging="%d"`, l.Hanging)
+			}
+			x.add("/></w:pPr><w:rPr><w:rFonts")
+			if l.Font != "" {
+				x.add(` w:ascii="`)
+				x.literal(l.Font)
+				x.add(`"`)
+			}
+			x.add("/></w:rPr></w:lvl>")
+		}
+		x.add("</w:abstractNum>")
+	}
+	for i := range n.defs {
+		x.format(`<w:num w:numId="%d"><w:abstractNumId w:val="%d"/></w:num>`, i+1, i+1)
+	}
+	x.add("</w:numbering>")
+	return []byte(x.String()), x.err
+}
