@@ -41,6 +41,8 @@ type recipe struct {
 	Delimiters                []string
 }
 type recipePara struct {
+	Bookmark             string
+	Instruction          *Instruction
 	Preserve             string
 	TableStyle           *TableFormat
 	RowStyles            []RowFormat
@@ -85,7 +87,7 @@ func boolean(v any) *bool {
 func paragraphsFrom(ps []recipePara) []*Paragraph {
 	var out []*Paragraph
 	for _, v := range ps {
-		p := &Paragraph{Preserve: v.Preserve, List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
+		p := &Paragraph{Bookmark: v.Bookmark, Instruction: v.Instruction, Preserve: v.Preserve, List: v.List, Format: v.Format, Heading: v.Heading, Field: v.Field, PageBreak: v.PageBreak, TextBreak: v.TextBreak}
 		if v.Box != nil {
 			p.TextBox = v.Box
 			p.TextBox.Content = paragraphsFrom(v.Children)
@@ -116,6 +118,7 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 			f, _ := r[1].(map[string]any)
 			if target, ok := f["target"].(string); ok {
 				p.Link(target, str(r[0]), f["internal"] == true)
+				p.Runs[len(p.Runs)-1].Font = Font{Bold: boolean(f["bold"]), Italic: boolean(f["italic"]), Colour: str(f["color"]), Name: str(f["name"]), Underline: str(f["underline"])}
 				continue
 			}
 			if f["break"] == true {
@@ -483,7 +486,7 @@ func TestObserve(t *testing.T) {
 		out, e := observe(v)
 		if e != nil {
 			kind := "native"
-			if e.Error() == "word: invalid zoom" || e.Error() == "word: invalid editing mode" || e.Error() == "word: invalid shading pattern" {
+			if e.Error() == "word: invalid instruction" || e.Error() == "word: invalid zoom" || e.Error() == "word: invalid editing mode" || e.Error() == "word: invalid shading pattern" {
 				kind = "InvalidArgumentException"
 			}
 			if e.Error() == "word: invalid story type" || e.Error() == "word: no matching table row" {

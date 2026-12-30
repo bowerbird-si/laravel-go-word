@@ -35,6 +35,13 @@ func (p *Paragraph) LineBreak() *Paragraph {
 }
 func (m *markup) block(p *Paragraph) bool {
 	switch {
+	case p.Instruction != nil:
+		m.instruction(*p.Instruction)
+	case p.Bookmark != "":
+		m.format(`<w:bookmarkStart w:id="%d" w:name="`, m.bookmark)
+		m.literal(p.Bookmark)
+		m.format(`"/><w:bookmarkEnd w:id="%d"/>`, m.bookmark)
+		m.bookmark++
 	case p.PageBreak:
 		m.add(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`)
 	case p.TextBreak:
@@ -59,8 +66,8 @@ func (m *markup) block(p *Paragraph) bool {
 		}
 		if *p.Heading != 0 {
 			m.format(`<w:bookmarkEnd w:id="%d"/>`, m.bookmark)
-			m.bookmark++
 		}
+		m.bookmark++
 		m.add("</w:p>")
 	default:
 		return false

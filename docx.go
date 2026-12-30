@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -173,7 +174,7 @@ func (m *markup) paragraphs(ps []*Paragraph) {
 				continue
 			}
 		}
-		if p.Picture != nil && p.Picture.Watermark {
+		if p.Picture != nil && p.Picture.Watermark || len(p.Runs) == 1 && p.Runs[0].Link != nil && p.Style == "" && p.List == nil && reflect.DeepEqual(p.Format, ParagraphFormat{}) {
 			m.add("<w:p>")
 		} else if len(p.Formula) > 0 && p.Style == "" {
 			m.add("<w:p><w:r><w:rPr/></w:r>")

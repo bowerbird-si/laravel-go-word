@@ -64,6 +64,8 @@ func (s *Section) Text(text string) *Paragraph { return s.Paragraph().Push(text,
 
 // Paragraph groups styled runs under an optional paragraph style.
 type Paragraph struct {
+	Instruction *Instruction
+	Bookmark    string
 	// Preserve embeds braced Word field instructions from trusted application text.
 	Preserve             string
 	TextBox              *TextBox
