@@ -2,10 +2,11 @@ package word
 
 // Document owns PhpWord sections and named fonts. Its zero value is empty.
 type Document struct {
-	Numbering []Numbering
-	Editing   string // Advisory Word editing mode. No encryption.
-	Sections  []*Section
-	Fonts     []NamedFont
+	Properties Properties
+	Numbering  []Numbering
+	Editing    string // Advisory Word editing mode. No encryption.
+	Sections   []*Section
+	Fonts      []NamedFont
 }
 
 // NamedFont is an addFontStyle registration.

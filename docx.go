@@ -227,6 +227,9 @@ func (d *Document) DOCX() ([]byte, error) {
 	body.lists = &numbering{defs: append([]Numbering(nil), d.Numbering...)}
 	body.add(docStart)
 	types.add(typesStart)
+	if err := d.Properties.write(parts, &types); err != nil {
+		return nil, err
+	}
 	rels.add(relsStart + relationship("styles", "styles", "styles.xml"))
 	if d.Editing != "" {
 		switch d.Editing {

@@ -138,7 +138,14 @@ func (d *Document) ODT() ([]byte, error) {
 	if e := write("content.xml", styles.String()+body.String(), zip.Deflate); e != nil {
 		return nil, e
 	}
-	for _, n := range []string{"styles", "meta", "settings"} {
+	metadata, e := d.Properties.core(true)
+	if e != nil {
+		return nil, e
+	}
+	if e = write("meta.xml", metadata, zip.Deflate); e != nil {
+		return nil, e
+	}
+	for _, n := range []string{"styles", "settings"} {
 		if e := write(n+".xml", fmt.Sprintf("<office:document-%s %s><office:%s/></office:document-%s>", n, odNS, n, n), zip.Deflate); e != nil {
 			return nil, e
 		}
@@ -172,6 +179,9 @@ func (l PackageLimits) ReadODT(data []byte) (*Document, error) {
 		return nil, errors.New("word: expected ODT")
 	}
 	d := new(Document)
+	if e = d.Properties.read(parts["meta.xml"]); e != nil {
+		return nil, e
+	}
 	var s *Section
 	var p *Paragraph
 	var sectionBreak bool

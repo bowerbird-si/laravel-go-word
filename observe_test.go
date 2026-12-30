@@ -5,11 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"testing"
+	"time"
 )
 
 type recipe struct {
+	Info      Properties
+	Custom    [][]any
+	Inspect   []string
 	Numbering []Numbering
 	Check     bool
 	Source    string
@@ -166,7 +171,18 @@ func paragraphsFrom(ps []recipePara) []*Paragraph {
 	return out
 }
 func observe(v recipe) (map[string]any, error) {
-	d := &Document{Numbering: v.Numbering}
+	d := &Document{Numbering: v.Numbering, Properties: v.Info}
+	for _, c := range v.Custom {
+		value := c[1]
+		if n, ok := value.(float64); ok {
+			if len(c) > 2 && c[2] == "d" {
+				value = time.Unix(int64(n), 0)
+			} else if len(c) > 2 && c[2] == "i" || len(c) == 2 && math.Trunc(n) == n {
+				value = int32(n)
+			}
+		}
+		d.Properties.Custom = append(d.Properties.Custom, Property{Name: str(c[0]), Value: value})
+	}
 	for _, sec := range v.Sections {
 		s := d.Section()
 		s.Paragraphs = paragraphsFrom(sec.Body)
@@ -383,6 +399,9 @@ func observe(v recipe) (map[string]any, error) {
 			ps = append(ps, runs)
 		}
 		sections = append(sections, ps)
+	}
+	if len(v.Inspect) > 0 {
+		meta["inspect"] = map[string]any{"DocInfo.Title": d.Properties.Title, "DocInfo.Creator": d.Properties.Creator, "DocInfo.Subject": d.Properties.Subject}
 	}
 	meta["read"] = sections
 	return meta, nil
